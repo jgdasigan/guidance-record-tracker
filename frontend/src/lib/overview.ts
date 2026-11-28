@@ -1,4 +1,5 @@
-import type { CaseCategory, GuidanceStatus, Student, StudentSex } from './types.ts'
+import { VIOLATION_OPTIONS } from './labels.ts'
+import type { CaseMark, GuidanceStatus, Student, StudentSex } from './types.ts'
 
 export type CaseFilter = 'all' | 'case' | 'sanction' | 'none'
 export type SexFilter = 'all' | StudentSex
@@ -6,6 +7,7 @@ export type SexFilter = 'all' | StudentSex
 export interface CaseIndex {
   cases: Set<string>
   sanctions: Set<string>
+  byStudent: Map<string, CaseMark[]>
 }
 
 export interface Share {
@@ -28,14 +30,20 @@ export function formatPercent(value: number): string {
   return `${value.toFixed(1)}%`
 }
 
-export function indexCases(marks: Array<{ student_id: string; category: CaseCategory }>): CaseIndex {
+export function caseSchoolYear(mark: Pick<CaseMark, 'occurred_on' | 'created_at'>): string {
+  return schoolYearOf(mark.occurred_on ? `${mark.occurred_on}T00:00:00` : mark.created_at)
+}
+
+export function indexCases(marks: CaseMark[]): CaseIndex {
   const cases = new Set<string>()
   const sanctions = new Set<string>()
+  const byStudent = new Map<string, CaseMark[]>()
   for (const mark of marks) {
-    if (mark.category === 'case') cases.add(mark.student_id)
-    if (mark.category === 'sanction') sanctions.add(mark.student_id)
+    cases.add(mark.student_id)
+    if (mark.sanctions.length > 0) sanctions.add(mark.student_id)
+    byStudent.set(mark.student_id, [...(byStudent.get(mark.student_id) ?? []), mark])
   }
-  return { cases, sanctions }
+  return { cases, sanctions, byStudent }
 }
 
 export function matchesCase(studentId: string, filter: CaseFilter, index: CaseIndex): boolean {
@@ -57,7 +65,10 @@ export function filterStudents(
   },
 ): Student[] {
   return students.filter((student) => {
-    if (filters.year !== 'all' && schoolYearOf(student.created_at) !== filters.year) return false
+    if (
+      filters.year !== 'all'
+      && !(index.byStudent.get(student.id) ?? []).some((mark) => caseSchoolYear(mark) === filters.year)
+    ) return false
     if (filters.grade !== 'all' && student.grade_level !== filters.grade) return false
     if (filters.sex !== 'all' && student.sex !== filters.sex) return false
     if (filters.section !== 'all' && student.section !== filters.section) return false
@@ -111,4 +122,25 @@ export function sectionShares(students: Student[]): Share[] {
     label: section,
     count: students.filter((student) => student.section === section).length,
   })))
+}
+
+export function violationShares(
+  marks: CaseMark[],
+  students: Student[],
+  year: string,
+): Share[] {
+  const studentIds = new Set(students.map((student) => student.id))
+  const counts = new Map<string, number>()
+  for (const mark of marks) {
+    if (!studentIds.has(mark.student_id)) continue
+    if (year !== 'all' && caseSchoolYear(mark) !== year) continue
+    for (const violation of mark.violations) {
+      counts.set(violation, (counts.get(violation) ?? 0) + 1)
+    }
+  }
+  return shareFromCounts(VIOLATION_OPTIONS.map((option) => ({
+    key: option.value,
+    label: option.label,
+    count: counts.get(option.value) ?? 0,
+  }))).filter((row) => row.count > 0)
 }

@@ -59,7 +59,7 @@ export function OfficeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!supabase) return
-    // A dropped socket should not hide a critical alert, so focus reloads too.
+    // A dropped socket should not hide a parent conference alert, so focus reloads too.
     const client = supabase
     const onFocus = () => {
       void refresh()

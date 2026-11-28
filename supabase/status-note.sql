@@ -21,14 +21,6 @@ begin
             auth.uid()
         );
 
-        if new.status = 'critical'
-           and (tg_op = 'INSERT' or old.status is distinct from 'critical') then
-            insert into public.alerts (student_id, message)
-            values (
-                new.id,
-                'Status changed to Critical / Intervention'
-            );
-        end if;
     end if;
 
     return null;

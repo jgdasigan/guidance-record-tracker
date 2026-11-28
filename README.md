@@ -1,13 +1,13 @@
 # Guidance Record and Status System
 
-School counselors use this app to keep a private record for each student: who they are, what has happened, what the counselor and student are working toward, and what was said in each session. A status on the profile shows whether the student is cleared, being watched, in active intervention, referred outside the school, or closed.
+School counselors use this app to keep a private record for each student: who they are, what has happened, what sanctions were decided, what the counselor and student are working toward, and what was said in each session. A status shows whether the record is under assessment, for counseling, cleared, or for recommendation.
 
 ## Records and statuses
 
 Each student profile has four sections:
 
 - **Student information** — name, grade, section, age, emergency contact.
-- **Case history** — incidents, academic standing, family background, each with its own description. A case can have files attached (a scanned report, a letter).
+- **Case history** — one combined record for the selected violations, narrative, optional sanctions, and sanction remarks. A case can have files attached.
 - **Action plan** — goals the counselor and student set, such as attendance or anger management.
 - **Session logs** — date, type (`routine`, `crisis`, `academic`), and a short note.
 
@@ -15,13 +15,20 @@ Status is one label on the student, plus a history of every change:
 
 | Status | Meaning |
 |---|---|
-| Routine / Cleared | Doing well. Scheduled check-ins only. |
-| Under Monitoring | A smaller ongoing issue. Regular follow-ups. |
-| Critical / Intervention | Needs active counseling or crisis handling now. |
-| Referred | Sent to an outside specialist or a higher school authority. |
-| Case Closed | This issue is resolved. No immediate action. |
+| Under Assessment | The incident is being reviewed. |
+| For Counseling | Active counseling or follow-ups are required. |
+| Cleared | The guidance case is resolved. |
+| For Recommendation | Another school authority needs to recommend or take action. |
 
-Changing a student to **Critical / Intervention** raises an alert automatically. The dashboard lists unacknowledged alerts, and a counselor can mark one acknowledged after they have seen it — nobody has to remember to flag it separately.
+Adding **Conference with the parents** to a case raises an alert automatically. The dashboard lists unacknowledged conference alerts, and a counselor can acknowledge one after it has been seen.
+
+## Cases, sanctions, and remarks
+
+Common violations and sanctions are selected from checklists. One incident can include multiple violations. A case can be saved before a sanction is decided, then updated later:
+
+- **Case** — prohibited items, bullying, cheating, physical abuse, frequent absences, behavioral concerns, or another violation.
+- **Sanction** — student conference, parent conference, one-to-five-day suspension, transfer out, or another sanction.
+- **Remarks** — Pending decision, Ongoing, or Completed, with optional details.
 
 ## Access and privacy
 
@@ -51,8 +58,11 @@ The waiver follows the same last step: preview, PDF, then print and/or attach.
 ## What's included
 
 - **Sign in** — email and password.
-- **Student list** — search by name or section; filter by status and by grade. Unacknowledged critical alerts sit at the top.
-- **Reporting overview** — student counts and status shares by school year, grade, gender, and section, with a downloadable report.
+- **Student list** — search by name or section; filter by status and by grade. Unacknowledged parent-conference alerts sit at the top.
+- **Reporting overview** — student counts, status shares, and violation-tag percentages by school year, grade, gender, and section.
+- **Year-end student list** — an Excel workbook grouped into grade-level sheets with student name, case, and year-end disposition.
 - **Student record** — the four sections, the status control, documents, and **Create form**.
 - **Call slip and waiver** — the flow above, opened from that student so the record is already chosen.
-- **Alerts** — the same critical list, with acknowledge.
+- **Alerts** — parent-conference cases only, with acknowledge.
+
+For an existing Supabase project, run `supabase/combined-case-records.sql` once before deploying this version.

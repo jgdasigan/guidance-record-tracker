@@ -3,7 +3,7 @@ import { requireSupabase } from './supabase.ts'
 import type {
   AlertRow,
   CallSlip,
-  CaseCategory,
+  CaseMark,
   CaseNote,
   DocumentType,
   GuidanceDocument,
@@ -11,6 +11,8 @@ import type {
   LinkedFile,
   PlanStatus,
   Profile,
+  SanctionProgress,
+  SanctionType,
   SchoolSettings,
   SessionLog,
   SessionType,
@@ -19,6 +21,7 @@ import type {
   Student,
   StudentDetail,
   StudentInput,
+  ViolationType,
   WaiverRecord,
 } from './types.ts'
 
@@ -87,12 +90,12 @@ export async function fetchStudents(): Promise<Student[]> {
   return (data ?? []) as Student[]
 }
 
-export async function fetchCaseMarks(): Promise<Array<{ student_id: string; category: CaseCategory }>> {
+export async function fetchCaseMarks(): Promise<CaseMark[]> {
   const { data, error } = await requireSupabase()
     .from('case_history')
-    .select('student_id, category')
+    .select('id, student_id, title, violations, sanctions, sanction_progress, occurred_on, created_at')
   if (error) throw new Error(error.message)
-  return (data ?? []) as Array<{ student_id: string; category: CaseCategory }>
+  return (data ?? []) as CaseMark[]
 }
 
 export async function fetchAlerts(): Promise<AlertRow[]> {
@@ -211,7 +214,7 @@ export async function fetchStudentDetail(studentId: string): Promise<StudentDeta
   const [cases, plans, sessions, documents, events, callSlips, waivers] = await Promise.all([
     db
       .from('case_history')
-      .select('id, title, category, description, narrative, perpetrator, victim, additional_notes, students_conference, parental_conference, occurred_on, created_at')
+      .select('id, title, violations, sanctions, narrative, perpetrator, victim, additional_notes, sanction_remarks, sanction_progress, occurred_on, created_at, updated_at')
       .eq('student_id', studentId)
       .order('created_at', { ascending: false }),
     db
@@ -251,19 +254,7 @@ export async function fetchStudentDetail(studentId: string): Promise<StudentDeta
   }
 
   return {
-    cases: ((cases.data ?? []) as Array<CaseNote & { description: string | null }>).map((row) => ({
-      id: row.id,
-      title: row.title,
-      category: row.category,
-      narrative: row.narrative ?? (row.category === 'sanction' ? null : row.description),
-      perpetrator: row.perpetrator,
-      victim: row.victim,
-      additional_notes: row.additional_notes,
-      students_conference: row.students_conference,
-      parental_conference: row.parental_conference,
-      occurred_on: row.occurred_on,
-      created_at: row.created_at,
-    })),
+    cases: (cases.data ?? []) as CaseNote[],
     plans: (plans.data ?? []) as StudentDetail['plans'],
     sessions: ((sessions.data ?? []) as Array<{
       id: string
@@ -334,13 +325,14 @@ export async function fetchStudentDetail(studentId: string): Promise<StudentDeta
 export async function createCase(input: {
   studentId: string
   title: string
-  category: CaseCategory
-  narrative: string | null
+  violations: ViolationType[]
+  sanctions: SanctionType[]
+  narrative: string
   perpetrator: string | null
   victim: string | null
   additionalNotes: string | null
-  studentsConference: string | null
-  parentalConference: string | null
+  sanctionRemarks: string | null
+  sanctionProgress: SanctionProgress
   occurredOn: string | null
   recordedBy: string
 }): Promise<string> {
@@ -357,34 +349,11 @@ export async function createCase(input: {
   return (data as { id: string }).id
 }
 
-function caseSummary(input: {
-  category: CaseCategory
-  narrative: string | null
-  perpetrator: string | null
-  victim: string | null
-  additionalNotes: string | null
-  studentsConference: string | null
-  parentalConference: string | null
-}): string {
-  const lines = input.category === 'case'
-    ? [
-      input.narrative,
-      input.perpetrator ? `Perpetrator: ${input.perpetrator}` : null,
-      input.victim ? `Victim: ${input.victim}` : null,
-      input.additionalNotes ? `Additional notes: ${input.additionalNotes}` : null,
-    ]
-    : [
-      input.studentsConference ? `Students conference: ${input.studentsConference}` : null,
-      input.parentalConference ? `Parental conference: ${input.parentalConference}` : null,
-    ]
-  return lines.filter((line) => line).join('\n\n')
-}
-
 function explainCaseWriteError(message: string): string {
   const windowMessage = explainEditWindow(message)
   if (windowMessage !== message) return windowMessage
-  if (/narrative|perpetrator|additional_notes|students_conference|parental_conference|case_history_category_check/i.test(message)) {
-    return 'Case categories are not updated in the database yet. Run supabase/case-categories.sql once in the Supabase SQL editor, then try again.'
+  if (/violations|sanctions|sanction_progress|updated_at|category/i.test(message)) {
+    return 'Combined case records are not in the database yet. Run supabase/combined-case-records.sql once in the Supabase SQL editor, then try again.'
   }
   return message
 }
@@ -398,25 +367,26 @@ function explainEditWindow(message: string): string {
 
 function caseRow(input: {
   title: string
-  category: CaseCategory
-  narrative: string | null
+  violations: ViolationType[]
+  sanctions: SanctionType[]
+  narrative: string
   perpetrator: string | null
   victim: string | null
   additionalNotes: string | null
-  studentsConference: string | null
-  parentalConference: string | null
+  sanctionRemarks: string | null
+  sanctionProgress: SanctionProgress
   occurredOn: string | null
 }) {
   return {
     title: input.title,
-    category: input.category,
-    description: caseSummary(input),
-    narrative: input.category === 'case' ? input.narrative : null,
-    perpetrator: input.category === 'case' ? input.perpetrator : null,
-    victim: input.category === 'case' ? input.victim : null,
-    additional_notes: input.category === 'case' ? input.additionalNotes : null,
-    students_conference: input.category === 'sanction' ? input.studentsConference : null,
-    parental_conference: input.category === 'sanction' ? input.parentalConference : null,
+    violations: input.violations,
+    sanctions: input.sanctions,
+    narrative: input.narrative,
+    perpetrator: input.perpetrator,
+    victim: input.victim,
+    additional_notes: input.additionalNotes,
+    sanction_remarks: input.sanctionRemarks,
+    sanction_progress: input.sanctionProgress,
     occurred_on: input.occurredOn,
   }
 }
@@ -440,13 +410,14 @@ export async function updateCase(
   caseId: string,
   input: {
     title: string
-    category: CaseCategory
-    narrative: string | null
+    violations: ViolationType[]
+    sanctions: SanctionType[]
+    narrative: string
     perpetrator: string | null
     victim: string | null
     additionalNotes: string | null
-    studentsConference: string | null
-    parentalConference: string | null
+    sanctionRemarks: string | null
+    sanctionProgress: SanctionProgress
     occurredOn: string | null
   },
 ): Promise<void> {

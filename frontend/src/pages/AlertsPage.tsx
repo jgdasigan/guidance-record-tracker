@@ -15,7 +15,7 @@ export function AlertsPage() {
     <div className="page">
       <PageHeader
         title="Alerts"
-        lede="These appear when a student's status changes to Critical / Intervention."
+        lede="These appear only when a combined case record requires a parent conference."
       />
       <section className="panel">
         <h2>Open</h2>

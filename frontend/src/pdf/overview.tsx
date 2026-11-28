@@ -19,6 +19,7 @@ export interface OverviewReport {
   statuses: Share[]
   grades: Share[]
   sections: Share[]
+  violations: Share[]
 }
 
 export function renderOverviewReport(data: OverviewReport): Promise<Blob> {
@@ -43,6 +44,7 @@ function OverviewDocument({ data }: { data: OverviewReport }) {
       <ShareBlock title="Status" rows={data.statuses} />
       <ShareBlock title="Grade" rows={data.grades} />
       {data.sections.length > 0 ? <ShareBlock title="Section" rows={data.sections} /> : null}
+      <ShareBlock title="Case violations" rows={data.violations} />
     </PaperPage>
   )
 }

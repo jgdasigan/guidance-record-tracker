@@ -6,43 +6,44 @@ import { downloadPdf } from '../lib/files.ts'
 import { messageFrom, todayInputValue } from '../lib/format.ts'
 import { SEX_OPTIONS, sexLabel, STATUS_OPTIONS } from '../lib/labels.ts'
 import {
+  caseSchoolYear,
   filterStudents,
   formatPercent,
   gradeShares,
   gradeSort,
   indexCases,
-  schoolYearOf,
   sectionShares,
   statusShares,
+  violationShares,
   type CaseFilter,
   type SexFilter,
   type Share,
 } from '../lib/overview.ts'
+import { downloadYearEndStudentList } from '../lib/yearEndReport.ts'
 import { useOffice } from '../office/OfficeContext.tsx'
 import { renderOverviewReport } from '../pdf/overview.tsx'
-import type { GuidanceStatus } from '../lib/types.ts'
+import type { CaseMark, GuidanceStatus } from '../lib/types.ts'
 
 const GRADE_COLORS = ['#3b6fd8', '#2ec5d6', '#d946ef', '#2dd4bf', '#f5c542', '#1f6b45', '#e07a3d', '#7c6cf0']
 
 const STATUS_COLORS: Record<GuidanceStatus, string> = {
-  routine: '#1f6b45',
-  monitoring: '#e0a106',
-  critical: '#d4533b',
-  referred: '#3b6fd8',
-  closed: '#8a8178',
+  under_assessment: '#e0a106',
+  for_counseling: '#d4533b',
+  cleared: '#1f6b45',
+  for_recommendation: '#3b6fd8',
 }
 
 const CASE_FILTERS: { value: CaseFilter; label: string }[] = [
   { value: 'all', label: 'All records' },
-  { value: 'case', label: 'Has a case' },
-  { value: 'sanction', label: 'Has a sanction' },
-  { value: 'none', label: 'No case history' },
+  { value: 'case', label: 'Has a guidance case' },
+  { value: 'sanction', label: 'Has a decided sanction' },
+  { value: 'none', label: 'No guidance case' },
 ]
 
 export function OverviewPage() {
   const { profile } = useAuth()
   const { students, school, loading, error } = useOffice()
-  const [marks, setMarks] = useState<Array<{ student_id: string; category: 'case' | 'sanction' }>>([])
+  const [marks, setMarks] = useState<CaseMark[]>([])
   const [markError, setMarkError] = useState<string | null>(null)
   const [year, setYear] = useState('all')
   const [yearTouched, setYearTouched] = useState(false)
@@ -52,6 +53,7 @@ export function OverviewPage() {
   const [caseHistory, setCaseHistory] = useState<CaseFilter>('all')
   const [reportError, setReportError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [listBusy, setListBusy] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -69,8 +71,8 @@ export function OverviewPage() {
 
   const caseIndex = useMemo(() => indexCases(marks), [marks])
   const years = useMemo(
-    () => [...new Set(students.map((student) => schoolYearOf(student.created_at)))].sort().reverse(),
-    [students],
+    () => [...new Set(marks.map(caseSchoolYear))].sort().reverse(),
+    [marks],
   )
 
   useEffect(() => {
@@ -119,6 +121,10 @@ export function OverviewPage() {
     () => (grade === 'all' ? [] : sectionShares(filtered)),
     [filtered, grade],
   )
+  const violations = useMemo(
+    () => violationShares(marks, filtered, year),
+    [filtered, marks, year],
+  )
   const withCase = filtered.filter((student) => caseIndex.cases.has(student.id)).length
   const withSanction = filtered.filter((student) => caseIndex.sanctions.has(student.id)).length
   const withHistory = filtered.filter((student) => (
@@ -151,6 +157,7 @@ export function OverviewPage() {
         statuses,
         grades,
         sections,
+        violations,
       })
       downloadPdf(blob, `guidance-dashboard-${todayInputValue()}.pdf`)
     } catch (caught) {
@@ -160,15 +167,31 @@ export function OverviewPage() {
     }
   }
 
+  function downloadStudentList() {
+    setListBusy(true)
+    setReportError(null)
+    try {
+      downloadYearEndStudentList(students, marks, year)
+    } catch (caught) {
+      setReportError(messageFrom(caught))
+    } finally {
+      setListBusy(false)
+    }
+  }
+
   return (
     <div className="page">
       <PageHeader
         title="Dashboard"
-        // lede="Counts and status shares for the students on record. School year follows the date the record was added, from June through May."
         actions={
-          <button type="button" className="btn btn-primary" disabled={busy || loading} onClick={() => void downloadReport()}>
-            {busy ? 'Preparing…' : 'Download report'}
-          </button>
+          <>
+            <button type="button" className="btn btn-ghost" disabled={listBusy || loading || year === 'all'} onClick={downloadStudentList}>
+              {listBusy ? 'Preparing…' : 'Download student list'}
+            </button>
+            <button type="button" className="btn btn-primary" disabled={busy || loading} onClick={() => void downloadReport()}>
+              {busy ? 'Preparing…' : 'Download report'}
+            </button>
+          </>
         }
       />
       {error ? <Banner tone="error">{error}</Banner> : null}
@@ -247,6 +270,19 @@ export function OverviewPage() {
                 <ShareBars slices={colorShares(sections, (index) => GRADE_COLORS[index % GRADE_COLORS.length])} />
               </>
             ) : null}
+          </section>
+          <section className="chart-card violation-card">
+            <div className="chart-head">
+              <div>
+                <h2>Case violations</h2>
+                <p className="muted">Percent of all selected violation tags in this view.</p>
+              </div>
+            </div>
+            {violations.length === 0 ? (
+              <p className="muted">No case violations match these filters.</p>
+            ) : (
+              <ShareBars slices={colorShares(violations, (index) => GRADE_COLORS[index % GRADE_COLORS.length])} />
+            )}
           </section>
         </>
       )}

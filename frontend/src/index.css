@@ -405,11 +405,10 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator:hover {
   padding: 8px 16px;
 }
 
-.pill-routine { background: #e5f4eb; color: #145c38; }
-.pill-monitoring { background: #fff1d6; color: #8a4b08; }
-.pill-critical { background: #fde8e4; color: #8f1d16; }
-.pill-referred { background: #e7f0fa; color: #1d4e89; }
-.pill-closed { background: #eceae6; color: #44403c; }
+.pill-under_assessment { background: #fff1d6; color: #8a4b08; }
+.pill-for_counseling { background: #fde8e4; color: #8f1d16; }
+.pill-cleared { background: #e5f4eb; color: #145c38; }
+.pill-for_recommendation { background: #e7f0fa; color: #1d4e89; }
 
 .banner {
   border-radius: 8px;
@@ -482,6 +481,48 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator:hover {
 .case-fields { grid-template-columns: 180px 1fr; }
 
 .case-fields dd { white-space: pre-wrap; }
+
+.choice-field {
+  border: 0;
+  margin: 0 0 16px;
+  padding: 0;
+}
+
+.choice-field legend {
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin-bottom: 6px;
+}
+
+.choice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.choice-card {
+  align-items: center;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  cursor: pointer;
+  display: flex;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.choice-card:hover,
+.choice-card-selected {
+  background: #edf7f1;
+  border-color: var(--green);
+}
+
+.choice-card input {
+  accent-color: var(--green-deep);
+  flex: 0 0 auto;
+  height: 16px;
+  width: 16px;
+}
 
 .info-grid dt { color: var(--muted); }
 
@@ -841,7 +882,7 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator:hover {
 
 .status-strip {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
   margin-bottom: 12px;
 }
@@ -866,17 +907,17 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator:hover {
   border-radius: 999px;
 }
 
-.status-chip-routine { background: #e5f4eb; border-color: #b9e0c8; }
-.status-chip-monitoring { background: #fff1d6; border-color: #f0d190; }
-.status-chip-critical { background: #fde8e4; border-color: #f3c0b6; }
-.status-chip-referred { background: #e7f0fa; border-color: #bcd6ef; }
-.status-chip-closed { background: #eceae6; border-color: #d3cfc7; }
+.status-chip-under_assessment { background: #fff1d6; border-color: #f0d190; }
+.status-chip-for_counseling { background: #fde8e4; border-color: #f3c0b6; }
+.status-chip-cleared { background: #e5f4eb; border-color: #b9e0c8; }
+.status-chip-for_recommendation { background: #e7f0fa; border-color: #bcd6ef; }
 
-.status-chip-routine p, .status-chip-routine strong, .status-chip-routine .status-count { color: #145c38; }
-.status-chip-monitoring p, .status-chip-monitoring strong, .status-chip-monitoring .status-count { color: #8a4b08; }
-.status-chip-critical p, .status-chip-critical strong, .status-chip-critical .status-count { color: #8f1d16; }
-.status-chip-referred p, .status-chip-referred strong, .status-chip-referred .status-count { color: #1d4e89; }
-.status-chip-closed p, .status-chip-closed strong, .status-chip-closed .status-count { color: #44403c; }
+.status-chip-under_assessment p, .status-chip-under_assessment strong, .status-chip-under_assessment .status-count { color: #8a4b08; }
+.status-chip-for_counseling p, .status-chip-for_counseling strong, .status-chip-for_counseling .status-count { color: #8f1d16; }
+.status-chip-cleared p, .status-chip-cleared strong, .status-chip-cleared .status-count { color: #145c38; }
+.status-chip-for_recommendation p, .status-chip-for_recommendation strong, .status-chip-for_recommendation .status-count { color: #1d4e89; }
+
+.violation-card { margin-top: 12px; }
 
 .chart-card {
   background: var(--paper);
@@ -980,7 +1021,7 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator:hover {
   .brand { padding: 0 8px 0 0; }
   .page { padding: 18px 14px 48px; }
   .page-header, .filters, .split, .roster, .roster-admin, .roster-head, .roster-row, .info-grid,
-  .overview-top, .overview-selects, .overview-filters, .chart-layout, .chart-head {
+  .overview-top, .overview-selects, .overview-filters, .chart-layout, .chart-head, .choice-grid {
     grid-template-columns: 1fr;
     display: grid;
   }

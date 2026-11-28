@@ -1,47 +1,43 @@
 import type {
-  CaseCategory,
   DocumentType,
   GuidanceStatus,
   PlanStatus,
+  SanctionProgress,
+  SanctionType,
   SessionType,
   StaffRole,
   StudentSex,
+  ViolationType,
 } from './types.ts'
 
 export const STATUS_OPTIONS: { value: GuidanceStatus; label: string; hint: string }[] = [
   {
-    value: 'routine',
-    label: 'Routine / Cleared',
-    hint: 'Doing well. Scheduled check-ins only.',
+    value: 'under_assessment',
+    label: 'Under Assessment',
+    hint: 'The incident is being reviewed and the next action has not been decided.',
   },
   {
-    value: 'monitoring',
-    label: 'Under Monitoring',
-    hint: 'A smaller ongoing issue. Regular follow-ups.',
+    value: 'for_counseling',
+    label: 'For Counseling',
+    hint: 'The student needs active counseling or scheduled follow-ups.',
   },
   {
-    value: 'critical',
-    label: 'Critical / Intervention',
-    hint: 'Needs active counseling or crisis handling now.',
+    value: 'cleared',
+    label: 'Cleared',
+    hint: 'The guidance case is resolved and no further action is required.',
   },
   {
-    value: 'referred',
-    label: 'Referred',
-    hint: 'Sent to an outside specialist or a higher school authority.',
-  },
-  {
-    value: 'closed',
-    label: 'Case Closed',
-    hint: 'This issue is resolved. No immediate action.',
+    value: 'for_recommendation',
+    label: 'For Recommendation',
+    hint: 'The case requires a recommendation or action by another school authority.',
   },
 ]
 
 export const STATUS_RANK: Record<GuidanceStatus, number> = {
-  critical: 0,
-  monitoring: 1,
-  referred: 2,
-  routine: 3,
-  closed: 4,
+  under_assessment: 0,
+  for_counseling: 1,
+  for_recommendation: 2,
+  cleared: 3,
 }
 
 const STATUS_LABELS = Object.fromEntries(
@@ -71,9 +67,36 @@ export const SESSION_TYPES: { value: SessionType; label: string }[] = [
   { value: 'academic', label: 'Academic' },
 ]
 
-export const CASE_CATEGORIES: { value: CaseCategory; label: string }[] = [
-  { value: 'case', label: 'Case' },
-  { value: 'sanction', label: 'Sanction' },
+export const VIOLATION_OPTIONS: { value: ViolationType; label: string }[] = [
+  { value: 'vape', label: 'Bringing a vape' },
+  { value: 'cigarettes', label: 'Bringing cigarettes' },
+  { value: 'alcohol', label: 'Bringing alcohol' },
+  { value: 'illegal_drugs', label: 'Bringing illegal drugs' },
+  { value: 'deadly_weapons', label: 'Bringing deadly weapons' },
+  { value: 'bullying', label: 'Bullying' },
+  { value: 'cheating', label: 'Cheating' },
+  { value: 'physical_abuse', label: 'Physical abuse' },
+  { value: 'frequent_absences', label: 'Frequent absences' },
+  { value: 'behavioral_concerns', label: 'Behavioral concerns' },
+  { value: 'other', label: 'Other violation' },
+]
+
+export const SANCTION_OPTIONS: { value: SanctionType; label: string }[] = [
+  { value: 'student_conference', label: 'Conference with the student only' },
+  { value: 'parent_conference', label: 'Conference with the parents' },
+  { value: 'suspension_1_day', label: 'Suspension for 1 day' },
+  { value: 'suspension_2_days', label: 'Suspension for 2 days' },
+  { value: 'suspension_3_days', label: 'Suspension for 3 days' },
+  { value: 'suspension_4_days', label: 'Suspension for 4 days' },
+  { value: 'suspension_5_days', label: 'Suspension for 5 days' },
+  { value: 'transfer_out', label: 'Transfer out' },
+  { value: 'other', label: 'Other sanction' },
+]
+
+export const SANCTION_PROGRESS_OPTIONS: { value: SanctionProgress; label: string }[] = [
+  { value: 'pending', label: 'Pending decision' },
+  { value: 'ongoing', label: 'Ongoing' },
+  { value: 'completed', label: 'Completed' },
 ]
 
 export const PLAN_STATUSES: { value: PlanStatus; label: string }[] = [

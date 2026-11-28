@@ -44,33 +44,37 @@ import {
   todayInputValue,
 } from '../lib/format.ts'
 import {
-  CASE_CATEGORIES,
   DOCUMENT_TYPES,
   optionLabel,
   PLAN_STATUSES,
+  SANCTION_OPTIONS,
+  SANCTION_PROGRESS_OPTIONS,
   SESSION_TYPES,
   SEX_OPTIONS,
   sexLabel,
   statusHint,
   statusLabel,
   STATUS_OPTIONS,
+  VIOLATION_OPTIONS,
 } from '../lib/labels.ts'
 import { useOffice } from '../office/OfficeContext.tsx'
 import type {
   ActionPlan,
   CallSlip,
-  CaseCategory,
   CaseNote,
   DocumentType,
   GuidanceDocument,
   GuidanceStatus,
   PlanStatus,
+  SanctionProgress,
+  SanctionType,
   SessionLog,
   SessionType,
   Student,
   StudentDetail,
   StudentInput,
   StudentSex,
+  ViolationType,
   WaiverRecord,
 } from '../lib/types.ts'
 
@@ -126,7 +130,7 @@ export function StudentRecord() {
         }
       />
       {studentAlert ? (
-        <Banner tone="warn">This student has an open critical alert from {formatTimestamp(studentAlert.created_at)}.</Banner>
+        <Banner tone="warn">This student requires a parent conference. Alerted {formatTimestamp(studentAlert.created_at)}.</Banner>
       ) : null}
       <section className="panel">
         <div className="status-heading">
@@ -178,7 +182,14 @@ export function StudentRecord() {
       {detailError ? <Banner tone="error">{detailError}</Banner> : null}
       {detail ? (
         <>
-          <CasesSection studentId={student.id} detail={detail} userId={profile.id} onChanged={loadDetail} />
+          <CasesSection
+            studentId={student.id}
+            detail={detail}
+            userId={profile.id}
+            onChanged={async () => {
+              await Promise.all([loadDetail(), refresh()])
+            }}
+          />
           <PlansSection studentId={student.id} detail={detail} userId={profile.id} onChanged={loadDetail} />
           <SessionsSection studentId={student.id} detail={detail} userId={profile.id} onChanged={loadDetail} />
           <DocumentsSection student={student} detail={detail} userId={profile.id} onChanged={loadDetail} />
@@ -203,7 +214,6 @@ function StatusDialog({
   const [description, setDescription] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const willAlert = next === 'critical' && current !== 'critical'
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
@@ -241,9 +251,6 @@ function StatusDialog({
             </select>
           </Field>
           <p className="muted">{statusHint(next)}</p>
-          {willAlert ? (
-            <p className="warn-copy">This notifies every counselor. The alert stays until someone acknowledges it.</p>
-          ) : null}
           <Field label="Description">
             <textarea
               value={description}
@@ -534,14 +541,15 @@ function CasesSection({
   onChanged: () => Promise<void>
 }) {
   const [title, setTitle] = useState('')
-  const [category, setCategory] = useState<CaseCategory>('case')
+  const [violations, setViolations] = useState<ViolationType[]>([])
+  const [sanctions, setSanctions] = useState<SanctionType[]>([])
+  const [sanctionProgress, setSanctionProgress] = useState<SanctionProgress>('pending')
+  const [sanctionRemarks, setSanctionRemarks] = useState('')
   const [occurredOn, setOccurredOn] = useState('')
   const [narrative, setNarrative] = useState('')
   const [perpetrator, setPerpetrator] = useState('')
   const [victim, setVictim] = useState('')
   const [additionalNotes, setAdditionalNotes] = useState('')
-  const [studentsConference, setStudentsConference] = useState('')
-  const [parentalConference, setParentalConference] = useState('')
   const [files, setFiles] = useState<File[]>([])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -552,37 +560,22 @@ function CasesSection({
     setError(null)
     try {
       const caseTitle = requiredText(title, 'Title')
-      const notes = category === 'case'
-        ? {
-          narrative: requiredText(narrative, 'Narrative'),
-          perpetrator: optionalText(perpetrator),
-          victim: optionalText(victim),
-          additionalNotes: optionalText(additionalNotes),
-          studentsConference: null,
-          parentalConference: null,
-        }
-        : {
-          narrative: null,
-          perpetrator: null,
-          victim: null,
-          additionalNotes: null,
-          studentsConference: optionalText(studentsConference),
-          parentalConference: optionalText(parentalConference),
-        }
-      if (category === 'sanction' && !notes.studentsConference && !notes.parentalConference) {
-        throw new Error('Add the students conference or the parental conference.')
-      }
+      if (violations.length === 0) throw new Error('Select at least one case violation.')
+      const caseNarrative = requiredText(narrative, 'Narrative')
       const caseId = await createCase({
         studentId,
         title: caseTitle,
-        category,
+        violations,
+        sanctions,
+        narrative: caseNarrative,
+        perpetrator: optionalText(perpetrator),
+        victim: optionalText(victim),
+        additionalNotes: optionalText(additionalNotes),
+        sanctionRemarks: optionalText(sanctionRemarks),
+        sanctionProgress: sanctions.length === 0 ? 'pending' : sanctionProgress,
         occurredOn: occurredOn || null,
         recordedBy: userId,
-        ...notes,
       })
-      const fileNote = category === 'case'
-        ? notes.narrative
-        : [notes.studentsConference, notes.parentalConference].filter(Boolean).join('\n\n')
       for (const file of files) {
         await uploadStudentFile({
           studentId,
@@ -591,18 +584,20 @@ function CasesSection({
           folder: 'case-files',
           docType: 'case_file',
           title: files.length === 1 ? caseTitle : `${caseTitle} — ${file.name}`,
-          description: fileNote,
+          description: caseNarrative,
           caseHistoryId: caseId,
           createdBy: userId,
         })
       }
       setTitle('')
+      setViolations([])
+      setSanctions([])
+      setSanctionProgress('pending')
+      setSanctionRemarks('')
       setNarrative('')
       setPerpetrator('')
       setVictim('')
       setAdditionalNotes('')
-      setStudentsConference('')
-      setParentalConference('')
       setOccurredOn('')
       setFiles([])
       await onChanged()
@@ -631,46 +626,62 @@ function CasesSection({
         </ul>
       )}
       <details className="adder">
-        <summary>Add to case history</summary>
+        <summary>Add a case</summary>
         <form onSubmit={(event) => void onSubmit(event)}>
           <Field label="Title"><input value={title} onChange={(event) => setTitle(event.target.value)} required /></Field>
+          <Field label="Date">
+            <input type="date" value={occurredOn} onChange={(event) => setOccurredOn(event.target.value)} />
+          </Field>
+          <ChoiceGrid
+            legend="Case — select all violations that apply"
+            options={VIOLATION_OPTIONS}
+            selected={violations}
+            onChange={setViolations}
+          />
+          <Field label="Narrative">
+            <textarea value={narrative} onChange={(event) => setNarrative(event.target.value)} rows={4} required />
+          </Field>
           <div className="split">
-            <Field label="Category">
-              <select value={category} onChange={(event) => setCategory(event.target.value as CaseCategory)}>
-                {CASE_CATEGORIES.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-              </select>
+            <Field label="Perpetrator">
+              <input value={perpetrator} onChange={(event) => setPerpetrator(event.target.value)} />
             </Field>
-            <Field label="Date">
-              <input type="date" value={occurredOn} onChange={(event) => setOccurredOn(event.target.value)} />
+            <Field label="Victim">
+              <input value={victim} onChange={(event) => setVictim(event.target.value)} />
             </Field>
           </div>
-          {category === 'case' ? (
-            <>
-              <Field label="Narrative">
-                <textarea value={narrative} onChange={(event) => setNarrative(event.target.value)} rows={4} required />
-              </Field>
-              <div className="split">
-                <Field label="Perpetrator">
-                  <input value={perpetrator} onChange={(event) => setPerpetrator(event.target.value)} />
-                </Field>
-                <Field label="Victim">
-                  <input value={victim} onChange={(event) => setVictim(event.target.value)} />
-                </Field>
-              </div>
-              <Field label="Additional notes">
-                <textarea value={additionalNotes} onChange={(event) => setAdditionalNotes(event.target.value)} rows={3} />
-              </Field>
-            </>
-          ) : (
-            <>
-              <Field label="Students conference">
-                <textarea value={studentsConference} onChange={(event) => setStudentsConference(event.target.value)} rows={4} />
-              </Field>
-              <Field label="Parental conference">
-                <textarea value={parentalConference} onChange={(event) => setParentalConference(event.target.value)} rows={4} />
-              </Field>
-            </>
-          )}
+          <Field label="Additional notes">
+            <textarea value={additionalNotes} onChange={(event) => setAdditionalNotes(event.target.value)} rows={3} />
+          </Field>
+          <ChoiceGrid
+            legend="Sanction — optional until a decision is made"
+            options={SANCTION_OPTIONS}
+            selected={sanctions}
+            onChange={setSanctions}
+          />
+          {sanctions.includes('parent_conference') ? (
+            <Banner tone="warn">Saving this record creates a parent conference alert.</Banner>
+          ) : null}
+          <div className="split">
+            <Field label="Remarks status">
+              <select
+                value={sanctions.length === 0 ? 'pending' : sanctionProgress}
+                disabled={sanctions.length === 0}
+                onChange={(event) => setSanctionProgress(event.target.value as SanctionProgress)}
+              >
+                {SANCTION_PROGRESS_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Remarks">
+              <textarea
+                value={sanctionRemarks}
+                onChange={(event) => setSanctionRemarks(event.target.value)}
+                rows={3}
+                placeholder="Add completion details or the next required action."
+              />
+            </Field>
+          </div>
           <FilePicker
             label="Attach files (optional)"
             accept={ATTACHABLE_ACCEPT}
@@ -694,17 +705,18 @@ function CasesSection({
 }
 
 function CaseFields({ item }: { item: CaseNote }) {
-  const rows = item.category === 'sanction'
-    ? [
-      ['Students conference', item.students_conference],
-      ['Parental conference', item.parental_conference],
-    ]
-    : [
-      ['Narrative', item.narrative],
-      ['Perpetrator', item.perpetrator],
-      ['Victim', item.victim],
-      ['Additional notes', item.additional_notes],
-    ]
+  const rows = [
+    ['Case', item.violations.map((value) => optionLabel(VIOLATION_OPTIONS, value)).join(', ')],
+    ['Narrative', item.narrative],
+    ['Perpetrator', item.perpetrator],
+    ['Victim', item.victim],
+    ['Additional notes', item.additional_notes],
+    ['Sanction', item.sanctions.length > 0
+      ? item.sanctions.map((value) => optionLabel(SANCTION_OPTIONS, value)).join(', ')
+      : 'Pending decision'],
+    ['Remarks status', optionLabel(SANCTION_PROGRESS_OPTIONS, item.sanction_progress)],
+    ['Remarks', item.sanction_remarks],
+  ]
   const filled = rows.filter((row): row is [string, string] => Boolean(row[1]))
   if (filled.length === 0) return null
   return (
@@ -716,6 +728,43 @@ function CaseFields({ item }: { item: CaseNote }) {
         </Fragment>
       ))}
     </dl>
+  )
+}
+
+function ChoiceGrid<T extends string>({
+  legend,
+  options,
+  selected,
+  onChange,
+}: {
+  legend: string
+  options: Array<{ value: T; label: string }>
+  selected: T[]
+  onChange: (next: T[]) => void
+}) {
+  return (
+    <fieldset className="choice-field">
+      <legend>{legend}</legend>
+      <div className="choice-grid">
+        {options.map((option) => {
+          const checked = selected.includes(option.value)
+          return (
+            <label key={option.value} className={`choice-card${checked ? ' choice-card-selected' : ''}`}>
+              <input
+                type="checkbox"
+                checked={checked}
+                onChange={() => onChange(
+                  checked
+                    ? selected.filter((value) => value !== option.value)
+                    : [...selected, option.value],
+                )}
+              />
+              <span>{option.label}</span>
+            </label>
+          )
+        })}
+      </div>
+    </fieldset>
   )
 }
 
@@ -998,15 +1047,18 @@ function EntryPair({ lead, detail }: { lead: string; detail: string }) {
 function EntryTools({
   createdAt,
   busy,
+  alwaysEditable = false,
   onEdit,
   onDelete,
 }: {
   createdAt: string
   busy: boolean
+  alwaysEditable?: boolean
   onEdit: () => void
   onDelete: () => Promise<void>
 }) {
-  const open = useEditWindow(createdAt)
+  const withinWindow = useEditWindow(createdAt)
+  const open = alwaysEditable || withinWindow
   const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState<string | null>(null)
   if (!open) return null
@@ -1053,28 +1105,30 @@ function CaseEntry({
 }) {
   const [editing, setEditing] = useState(false)
   const [title, setTitle] = useState(item.title)
-  const [category, setCategory] = useState<CaseCategory>(item.category)
+  const [violations, setViolations] = useState<ViolationType[]>(item.violations)
+  const [sanctions, setSanctions] = useState<SanctionType[]>(item.sanctions)
+  const [sanctionProgress, setSanctionProgress] = useState<SanctionProgress>(item.sanction_progress)
+  const [sanctionRemarks, setSanctionRemarks] = useState(item.sanction_remarks ?? '')
   const [occurredOn, setOccurredOn] = useState(item.occurred_on ?? '')
   const [narrative, setNarrative] = useState(item.narrative ?? '')
   const [perpetrator, setPerpetrator] = useState(item.perpetrator ?? '')
   const [victim, setVictim] = useState(item.victim ?? '')
   const [additionalNotes, setAdditionalNotes] = useState(item.additional_notes ?? '')
-  const [studentsConference, setStudentsConference] = useState(item.students_conference ?? '')
-  const [parentalConference, setParentalConference] = useState(item.parental_conference ?? '')
   const [files, setFiles] = useState<File[]>([])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
   function beginEdit() {
     setTitle(item.title)
-    setCategory(item.category)
+    setViolations(item.violations)
+    setSanctions(item.sanctions)
+    setSanctionProgress(item.sanction_progress)
+    setSanctionRemarks(item.sanction_remarks ?? '')
     setOccurredOn(item.occurred_on ?? '')
     setNarrative(item.narrative ?? '')
     setPerpetrator(item.perpetrator ?? '')
     setVictim(item.victim ?? '')
     setAdditionalNotes(item.additional_notes ?? '')
-    setStudentsConference(item.students_conference ?? '')
-    setParentalConference(item.parental_conference ?? '')
     setFiles([])
     setError(null)
     setEditing(true)
@@ -1086,35 +1140,20 @@ function CaseEntry({
     setError(null)
     try {
       const caseTitle = requiredText(title, 'Title')
-      const notes = category === 'case'
-        ? {
-          narrative: requiredText(narrative, 'Narrative'),
-          perpetrator: optionalText(perpetrator),
-          victim: optionalText(victim),
-          additionalNotes: optionalText(additionalNotes),
-          studentsConference: null,
-          parentalConference: null,
-        }
-        : {
-          narrative: null,
-          perpetrator: null,
-          victim: null,
-          additionalNotes: null,
-          studentsConference: optionalText(studentsConference),
-          parentalConference: optionalText(parentalConference),
-        }
-      if (category === 'sanction' && !notes.studentsConference && !notes.parentalConference) {
-        throw new Error('Add the students conference or the parental conference.')
-      }
+      if (violations.length === 0) throw new Error('Select at least one case violation.')
+      const caseNarrative = requiredText(narrative, 'Narrative')
       await updateCase(item.id, {
         title: caseTitle,
-        category,
+        violations,
+        sanctions,
+        narrative: caseNarrative,
+        perpetrator: optionalText(perpetrator),
+        victim: optionalText(victim),
+        additionalNotes: optionalText(additionalNotes),
+        sanctionRemarks: optionalText(sanctionRemarks),
+        sanctionProgress: sanctions.length === 0 ? 'pending' : sanctionProgress,
         occurredOn: occurredOn || null,
-        ...notes,
       })
-      const fileNote = category === 'case'
-        ? notes.narrative
-        : [notes.studentsConference, notes.parentalConference].filter(Boolean).join('\n\n')
       for (const file of files) {
         await uploadStudentFile({
           studentId,
@@ -1123,7 +1162,7 @@ function CaseEntry({
           folder: 'case-files',
           docType: 'case_file',
           title: files.length === 1 ? caseTitle : `${caseTitle} — ${file.name}`,
-          description: fileNote,
+          description: caseNarrative,
           caseHistoryId: item.id,
           createdBy: userId,
         })
@@ -1143,43 +1182,54 @@ function CaseEntry({
       {editing ? (
         <form onSubmit={(event) => void onSave(event)}>
           <Field label="Title"><input value={title} onChange={(event) => setTitle(event.target.value)} required /></Field>
+          <Field label="Date">
+            <input type="date" value={occurredOn} onChange={(event) => setOccurredOn(event.target.value)} />
+          </Field>
+          <ChoiceGrid
+            legend="Case — select all violations that apply"
+            options={VIOLATION_OPTIONS}
+            selected={violations}
+            onChange={setViolations}
+          />
+          <Field label="Narrative">
+            <textarea value={narrative} onChange={(event) => setNarrative(event.target.value)} rows={4} required />
+          </Field>
           <div className="split">
-            <Field label="Category">
-              <select value={category} onChange={(event) => setCategory(event.target.value as CaseCategory)}>
-                {CASE_CATEGORIES.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-              </select>
+            <Field label="Perpetrator">
+              <input value={perpetrator} onChange={(event) => setPerpetrator(event.target.value)} />
             </Field>
-            <Field label="Date">
-              <input type="date" value={occurredOn} onChange={(event) => setOccurredOn(event.target.value)} />
+            <Field label="Victim">
+              <input value={victim} onChange={(event) => setVictim(event.target.value)} />
             </Field>
           </div>
-          {category === 'case' ? (
-            <>
-              <Field label="Narrative">
-                <textarea value={narrative} onChange={(event) => setNarrative(event.target.value)} rows={4} required />
-              </Field>
-              <div className="split">
-                <Field label="Perpetrator">
-                  <input value={perpetrator} onChange={(event) => setPerpetrator(event.target.value)} />
-                </Field>
-                <Field label="Victim">
-                  <input value={victim} onChange={(event) => setVictim(event.target.value)} />
-                </Field>
-              </div>
-              <Field label="Additional notes">
-                <textarea value={additionalNotes} onChange={(event) => setAdditionalNotes(event.target.value)} rows={3} />
-              </Field>
-            </>
-          ) : (
-            <>
-              <Field label="Students conference">
-                <textarea value={studentsConference} onChange={(event) => setStudentsConference(event.target.value)} rows={4} />
-              </Field>
-              <Field label="Parental conference">
-                <textarea value={parentalConference} onChange={(event) => setParentalConference(event.target.value)} rows={4} />
-              </Field>
-            </>
-          )}
+          <Field label="Additional notes">
+            <textarea value={additionalNotes} onChange={(event) => setAdditionalNotes(event.target.value)} rows={3} />
+          </Field>
+          <ChoiceGrid
+            legend="Sanction — optional until a decision is made"
+            options={SANCTION_OPTIONS}
+            selected={sanctions}
+            onChange={setSanctions}
+          />
+          {sanctions.includes('parent_conference') ? (
+            <Banner tone="warn">This record appears in Alerts until the parent conference notice is acknowledged.</Banner>
+          ) : null}
+          <div className="split">
+            <Field label="Remarks status">
+              <select
+                value={sanctions.length === 0 ? 'pending' : sanctionProgress}
+                disabled={sanctions.length === 0}
+                onChange={(event) => setSanctionProgress(event.target.value as SanctionProgress)}
+              >
+                {SANCTION_PROGRESS_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Remarks">
+              <textarea value={sanctionRemarks} onChange={(event) => setSanctionRemarks(event.target.value)} rows={3} />
+            </Field>
+          </div>
           <FilePicker
             label="Attach files (optional)"
             accept={ATTACHABLE_ACCEPT}
@@ -1203,10 +1253,14 @@ function CaseEntry({
       ) : (
         <>
           <div className="entry-top">
-            <EntryPair lead={item.title} detail={optionLabel(CASE_CATEGORIES, item.category)} />
+            <EntryPair
+              lead={item.title}
+              detail={item.violations.map((value) => optionLabel(VIOLATION_OPTIONS, value)).join(', ')}
+            />
             <EntryTools
               createdAt={item.created_at}
               busy={busy}
+              alwaysEditable
               onEdit={beginEdit}
               onDelete={async () => {
                 await deleteCase(item.id)

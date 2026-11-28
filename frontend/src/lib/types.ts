@@ -1,10 +1,34 @@
 export type StaffRole = 'admin' | 'counselor'
 
-export type GuidanceStatus = 'routine' | 'monitoring' | 'critical' | 'referred' | 'closed'
+export type GuidanceStatus = 'under_assessment' | 'for_counseling' | 'cleared' | 'for_recommendation'
 
 export type SessionType = 'routine' | 'crisis' | 'academic'
 
-export type CaseCategory = 'case' | 'sanction'
+export type ViolationType =
+  | 'vape'
+  | 'cigarettes'
+  | 'alcohol'
+  | 'illegal_drugs'
+  | 'deadly_weapons'
+  | 'bullying'
+  | 'cheating'
+  | 'physical_abuse'
+  | 'frequent_absences'
+  | 'behavioral_concerns'
+  | 'other'
+
+export type SanctionType =
+  | 'student_conference'
+  | 'parent_conference'
+  | 'suspension_1_day'
+  | 'suspension_2_days'
+  | 'suspension_3_days'
+  | 'suspension_4_days'
+  | 'suspension_5_days'
+  | 'transfer_out'
+  | 'other'
+
+export type SanctionProgress = 'pending' | 'ongoing' | 'completed'
 
 export type PlanStatus = 'active' | 'met' | 'dropped'
 
@@ -52,13 +76,26 @@ export interface StudentInput {
 export interface CaseNote {
   id: string
   title: string
-  category: CaseCategory
+  violations: ViolationType[]
+  sanctions: SanctionType[]
   narrative: string | null
   perpetrator: string | null
   victim: string | null
   additional_notes: string | null
-  students_conference: string | null
-  parental_conference: string | null
+  sanction_remarks: string | null
+  sanction_progress: SanctionProgress
+  occurred_on: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface CaseMark {
+  id: string
+  student_id: string
+  title: string
+  violations: ViolationType[]
+  sanctions: SanctionType[]
+  sanction_progress: SanctionProgress
   occurred_on: string | null
   created_at: string
 }
