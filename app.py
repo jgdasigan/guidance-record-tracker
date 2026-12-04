@@ -2,9 +2,10 @@
 # interface; this process only publishes the built page and fills the window
 # with it. Counselor login and student records stay in the browser, under
 # Supabase row-level security, so this file has no database password.
+import filecmp
+import shutil
 from pathlib import Path
 from urllib.parse import urlsplit
-import shutil
 
 import streamlit as st
 
@@ -85,9 +86,9 @@ def publish_frontend() -> bool:
     if not BUILT_PAGE.is_file():
         return False
     PUBLISHED_PAGE.parent.mkdir(exist_ok=True)
-    # Copy when the React build is newer so a redeploy picks up the new page
-    # without serving a stale file from an earlier boot.
-    if (not PUBLISHED_PAGE.is_file()) or BUILT_PAGE.stat().st_mtime > PUBLISHED_PAGE.stat().st_mtime:
+    # Git does not preserve build timestamps, so compare the actual files to
+    # prevent a redeploy from serving an older committed page.
+    if not PUBLISHED_PAGE.is_file() or not filecmp.cmp(BUILT_PAGE, PUBLISHED_PAGE, shallow=False):
         shutil.copyfile(BUILT_PAGE, PUBLISHED_PAGE)
     return True
 
