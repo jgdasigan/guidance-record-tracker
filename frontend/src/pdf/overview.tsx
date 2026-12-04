@@ -63,6 +63,12 @@ const styles = StyleSheet.create({
     color: '#3e5672',
     fontSize: 8,
   },
+  filterTextSecondary: {
+    marginTop: 3,
+    textAlign: 'center',
+    color: '#3e5672',
+    fontSize: 8,
+  },
   metrics: {
     marginTop: 8,
     flexDirection: 'row',
@@ -190,7 +196,8 @@ export interface OverviewReport {
   grade: string
   sex: string
   section: string
-  caseHistory: string
+  status: string
+  caseViolations: string
   studentCount: number
   withCase: number
   withSanction: number
@@ -229,7 +236,10 @@ function OverviewDocument({ data }: { data: OverviewReport }) {
         </Text>
         <View style={styles.filters}>
           <Text style={styles.filterText}>
-            {`School year: ${data.year}  |  Grade: ${data.grade}  |  Gender: ${data.sex}  |  Section: ${data.section}  |  Case history: ${data.caseHistory}`}
+            {`School year: ${data.year}  |  Grade: ${data.grade}  |  Section: ${data.section}  |  Gender: ${data.sex}  |  Status: ${data.status}`}
+          </Text>
+          <Text style={styles.filterTextSecondary}>
+            {`Case violations: ${data.caseViolations}`}
           </Text>
         </View>
         <View style={styles.metrics}>

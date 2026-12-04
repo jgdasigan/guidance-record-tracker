@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext.tsx'
 import { Banner, Field, PageHeader, StatusPill } from '../components/ui.tsx'
@@ -15,9 +15,9 @@ import {
   requiredText,
   sanitizeLetters,
 } from '../lib/format.ts'
-import { SEX_OPTIONS, sexLabel, STATUS_OPTIONS, STATUS_RANK } from '../lib/labels.ts'
+import { SEX_OPTIONS, sexLabel, STATUS_OPTIONS, STATUS_RANK, VIOLATION_OPTIONS } from '../lib/labels.ts'
 import { useOffice } from '../office/OfficeContext.tsx'
-import type { GuidanceStatus, Student, StudentSex } from '../lib/types.ts'
+import type { GuidanceStatus, Student, StudentSex, ViolationType } from '../lib/types.ts'
 import { AlertList } from './AlertsPage.tsx'
 
 const DELETE_CONFIRMATION = 'confirm'
@@ -25,10 +25,12 @@ const DELETE_CONFIRMATION = 'confirm'
 export function Dashboard() {
   const { profile } = useAuth()
   const navigate = useNavigate()
-  const { students, loading, error, refresh, openAlerts } = useOffice()
+  const { students, caseMarks, loading, error, refresh, openAlerts } = useOffice()
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<GuidanceStatus | 'all'>('all')
   const [grade, setGrade] = useState('all')
+  const [section, setSection] = useState('all')
+  const [violation, setViolation] = useState<ViolationType | 'all'>('all')
   const [adding, setAdding] = useState(false)
   const [importing, setImporting] = useState(false)
   const [deleting, setDeleting] = useState<Student | null>(null)
@@ -38,6 +40,26 @@ export function Dashboard() {
     () => [...new Set(students.map((student) => student.grade_level))].sort((a, b) => a.localeCompare(b)),
     [students],
   )
+  const sections = useMemo(
+    () => [...new Set(
+      students
+        .filter((student) => grade === 'all' || student.grade_level === grade)
+        .map((student) => student.section),
+    )].sort((a, b) => a.localeCompare(b)),
+    [grade, students],
+  )
+  const matchingCaseStudents = useMemo(() => {
+    if (violation === 'all') return null
+    return new Set(
+      caseMarks
+        .filter((mark) => mark.violations.includes(violation))
+        .map((mark) => mark.student_id),
+    )
+  }, [caseMarks, violation])
+
+  useEffect(() => {
+    if (section !== 'all' && !sections.includes(section)) setSection('all')
+  }, [section, sections])
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase()
@@ -48,20 +70,22 @@ export function Dashboard() {
           || student.section.toLowerCase().includes(needle)
         const matchesStatus = status === 'all' || student.status === status
         const matchesGrade = grade === 'all' || student.grade_level === grade
-        return matchesQuery && matchesStatus && matchesGrade
+        const matchesSection = section === 'all' || student.section === section
+        const matchesViolation = matchingCaseStudents == null || matchingCaseStudents.has(student.id)
+        return matchesQuery && matchesStatus && matchesGrade && matchesSection && matchesViolation
       })
       .sort((a, b) => {
         const urgency = STATUS_RANK[a.status] - STATUS_RANK[b.status]
         if (urgency !== 0) return urgency
         return a.full_name.localeCompare(b.full_name)
       })
-  }, [grade, query, status, students])
+  }, [grade, matchingCaseStudents, query, section, status, students])
 
   return (
     <div className="page">
       <PageHeader
         title="Students"
-        lede="Search by name or section, or narrow by status and grade."
+        lede="Search by name or section, or narrow by status, grade, section, and case violation."
         actions={
           <>
             <button type="button" className="btn btn-ghost" onClick={() => void refresh()}>
@@ -108,6 +132,25 @@ export function Dashboard() {
             <option value="all">All grades</option>
             {grades.map((item) => (
               <option key={item} value={item}>{item}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Section">
+          <select value={section} onChange={(event) => setSection(event.target.value)}>
+            <option value="all">All sections</option>
+            {sections.map((item) => (
+              <option key={item} value={item}>{item}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Case violation">
+          <select
+            value={violation}
+            onChange={(event) => setViolation(event.target.value as ViolationType | 'all')}
+          >
+            <option value="all">All case violations</option>
+            {VIOLATION_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>{option.label}</option>
             ))}
           </select>
         </Field>

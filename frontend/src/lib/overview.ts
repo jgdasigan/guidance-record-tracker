@@ -5,8 +5,6 @@ export type CaseFilter = 'all' | 'case' | 'sanction' | 'none'
 export type SexFilter = 'all' | StudentSex
 
 export interface CaseIndex {
-  cases: Set<string>
-  sanctions: Set<string>
   byStudent: Map<string, CaseMark[]>
 }
 
@@ -35,22 +33,32 @@ export function caseSchoolYear(mark: Pick<CaseMark, 'occurred_on' | 'created_at'
 }
 
 export function indexCases(marks: CaseMark[]): CaseIndex {
-  const cases = new Set<string>()
-  const sanctions = new Set<string>()
   const byStudent = new Map<string, CaseMark[]>()
   for (const mark of marks) {
-    cases.add(mark.student_id)
-    if (mark.sanctions.length > 0) sanctions.add(mark.student_id)
     byStudent.set(mark.student_id, [...(byStudent.get(mark.student_id) ?? []), mark])
   }
-  return { cases, sanctions, byStudent }
+  return { byStudent }
 }
 
-export function matchesCase(studentId: string, filter: CaseFilter, index: CaseIndex): boolean {
+export function marksInYear(index: CaseIndex, studentId: string, year: string): CaseMark[] {
+  const marks = index.byStudent.get(studentId) ?? []
+  if (year === 'all') return marks
+  return marks.filter((mark) => caseSchoolYear(mark) === year)
+}
+
+export function matchesCase(
+  studentId: string,
+  filter: CaseFilter,
+  index: CaseIndex,
+  year = 'all',
+): boolean {
   if (filter === 'all') return true
-  if (filter === 'case') return index.cases.has(studentId)
-  if (filter === 'sanction') return index.sanctions.has(studentId)
-  return !index.cases.has(studentId) && !index.sanctions.has(studentId)
+  const marks = marksInYear(index, studentId, year)
+  const hasCase = marks.length > 0
+  const hasSanction = marks.some((mark) => mark.sanctions.length > 0)
+  if (filter === 'case') return hasCase
+  if (filter === 'sanction') return hasSanction
+  return !hasCase && !hasSanction
 }
 
 export function filterStudents(
@@ -64,15 +72,14 @@ export function filterStudents(
     caseHistory: CaseFilter
   },
 ): Student[] {
+  // A student added this year has no case yet. Keep them on the roster so the
+  // grade chart does not collapse to the grades that already have cases.
+  // The school year still decides which cases count for the case-history filter.
   return students.filter((student) => {
-    if (
-      filters.year !== 'all'
-      && !(index.byStudent.get(student.id) ?? []).some((mark) => caseSchoolYear(mark) === filters.year)
-    ) return false
     if (filters.grade !== 'all' && student.grade_level !== filters.grade) return false
     if (filters.sex !== 'all' && student.sex !== filters.sex) return false
     if (filters.section !== 'all' && student.section !== filters.section) return false
-    return matchesCase(student.id, filters.caseHistory, index)
+    return matchesCase(student.id, filters.caseHistory, index, filters.year)
   })
 }
 

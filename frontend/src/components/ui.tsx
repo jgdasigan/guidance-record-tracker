@@ -4,6 +4,7 @@ import { signedDocumentUrls } from '../lib/api.ts'
 import { isImagePath, isPdfPath } from '../lib/files.ts'
 import { statusLabel } from '../lib/labels.ts'
 import type { GuidanceStatus } from '../lib/types.ts'
+import { PdfCanvas } from './PdfCanvas.tsx'
 
 export function Banner({
   tone,
@@ -254,10 +255,17 @@ export function FileViewer({
       >
         <div className="viewer-bar">
           <strong>{name}</strong>
-          <button type="button" className="btn btn-ghost" onClick={onClose}>Close</button>
+          <div className="viewer-actions">
+            {kind !== 'file' ? (
+              <button type="button" className="btn btn-primary" onClick={() => window.print()}>
+                Print
+              </button>
+            ) : null}
+            <button type="button" className="btn btn-ghost" onClick={onClose}>Close</button>
+          </div>
         </div>
         {kind === 'image' ? <img src={url} alt={name} /> : null}
-        {kind === 'pdf' ? <iframe title={name} src={url} /> : null}
+        {kind === 'pdf' ? <PdfCanvas source={url} /> : null}
         {kind === 'file' ? <p className="muted">This file can be kept with the record. It does not preview here.</p> : null}
       </div>
     </div>

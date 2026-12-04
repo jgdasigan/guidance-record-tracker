@@ -1,10 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../auth/AuthContext.tsx'
 import { Banner, Field, PageHeader } from '../components/ui.tsx'
-import { fetchCaseMarks } from '../lib/api.ts'
 import { downloadPdf } from '../lib/files.ts'
 import { messageFrom, todayInputValue } from '../lib/format.ts'
-import { SEX_OPTIONS, sexLabel, STATUS_OPTIONS } from '../lib/labels.ts'
+import {
+  optionLabel,
+  SEX_OPTIONS,
+  sexLabel,
+  STATUS_OPTIONS,
+  statusLabel,
+  VIOLATION_OPTIONS,
+} from '../lib/labels.ts'
 import {
   caseSchoolYear,
   filterStudents,
@@ -12,9 +18,11 @@ import {
   gradeShares,
   gradeSort,
   indexCases,
+  marksInYear,
   sectionShares,
   statusShares,
   violationShares,
+  type CaseIndex,
   type CaseFilter,
   type SexFilter,
   type Share,
@@ -22,7 +30,7 @@ import {
 import { downloadYearEndStudentList } from '../lib/yearEndReport.ts'
 import { useOffice } from '../office/OfficeContext.tsx'
 import { renderOverviewReport } from '../pdf/overview.tsx'
-import type { CaseMark, GuidanceStatus } from '../lib/types.ts'
+import type { GuidanceStatus, Student, ViolationType } from '../lib/types.ts'
 
 const GRADE_COLORS = ['#3b6fd8', '#2ec5d6', '#d946ef', '#2dd4bf', '#f5c542', '#1f6b45', '#e07a3d', '#7c6cf0']
 
@@ -40,11 +48,17 @@ const CASE_FILTERS: { value: CaseFilter; label: string }[] = [
   { value: 'none', label: 'No guidance case' },
 ]
 
+interface ReportFilters {
+  grade: string
+  section: string
+  sex: SexFilter
+  status: GuidanceStatus | 'all'
+  violations: ViolationType[]
+}
+
 export function OverviewPage() {
   const { profile } = useAuth()
-  const { students, school, loading, error } = useOffice()
-  const [marks, setMarks] = useState<CaseMark[]>([])
-  const [markError, setMarkError] = useState<string | null>(null)
+  const { students, caseMarks: marks, school, loading, error } = useOffice()
   const [year, setYear] = useState('all')
   const [yearTouched, setYearTouched] = useState(false)
   const [grade, setGrade] = useState('all')
@@ -52,22 +66,9 @@ export function OverviewPage() {
   const [section, setSection] = useState('all')
   const [caseHistory, setCaseHistory] = useState<CaseFilter>('all')
   const [reportError, setReportError] = useState<string | null>(null)
+  const [reportOpen, setReportOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [listBusy, setListBusy] = useState(false)
-
-  useEffect(() => {
-    let active = true
-    fetchCaseMarks()
-      .then((rows) => {
-        if (active) setMarks(rows)
-      })
-      .catch((caught) => {
-        if (active) setMarkError(messageFrom(caught))
-      })
-    return () => {
-      active = false
-    }
-  }, [students])
 
   const caseIndex = useMemo(() => indexCases(marks), [marks])
   const years = useMemo(
@@ -125,41 +126,78 @@ export function OverviewPage() {
     () => violationShares(marks, filtered, year),
     [filtered, marks, year],
   )
-  const withCase = filtered.filter((student) => caseIndex.cases.has(student.id)).length
-  const withSanction = filtered.filter((student) => caseIndex.sanctions.has(student.id)).length
-  const withHistory = filtered.filter((student) => (
-    caseIndex.cases.has(student.id) || caseIndex.sanctions.has(student.id)
-  )).length
+  let withCase = 0
+  let withSanction = 0
+  for (const student of filtered) {
+    const studentMarks = marksInYear(caseIndex, student.id, year)
+    if (studentMarks.length === 0) continue
+    withCase += 1
+    if (studentMarks.some((mark) => mark.sanctions.length > 0)) withSanction += 1
+  }
 
   const chart = grade === 'all'
     ? colorShares(grades, (index) => GRADE_COLORS[index % GRADE_COLORS.length])
     : statuses.map((row) => ({ ...row, color: STATUS_COLORS[row.key as GuidanceStatus] }))
   const focusLabel = grade === 'all' ? 'By grade' : `Grade ${grade}`
 
-  async function downloadReport() {
+  async function downloadReport(reportFilters: ReportFilters) {
     if (!profile) return
     setBusy(true)
     setReportError(null)
     try {
+      const reportStudents = studentsMatchingReportFilters(
+        students,
+        caseIndex,
+        year,
+        reportFilters,
+      )
+      const selectedViolations = new Set(reportFilters.violations)
+      const reportMarks = reportFilters.violations.length === 0
+        ? marks
+        : marks
+          .filter((mark) => mark.violations.some((violation) => selectedViolations.has(violation)))
+          .map((mark) => ({
+            ...mark,
+            violations: mark.violations.filter((violation) => selectedViolations.has(violation)),
+          }))
+      const reportCaseIndex = indexCases(reportMarks)
+      const reportStatuses = statusShares(reportStudents, STATUS_OPTIONS)
+      const reportGrades = gradeShares(reportStudents)
+      const reportSections = reportFilters.grade === 'all' ? [] : sectionShares(reportStudents)
+      let reportWithCase = 0
+      let reportWithSanction = 0
+      for (const student of reportStudents) {
+        const studentMarks = marksInYear(reportCaseIndex, student.id, year)
+        if (studentMarks.length === 0) continue
+        reportWithCase += 1
+        if (studentMarks.some((mark) => mark.sanctions.length > 0)) reportWithSanction += 1
+      }
+
       const blob = await renderOverviewReport({
         schoolName: school.school_name,
         officeName: school.office_name,
         preparedBy: profile.full_name,
         issuedAt: new Date(),
         year: year === 'all' ? 'All years' : year,
-        grade: grade === 'all' ? 'All grades' : `Grade ${grade}`,
-        sex: sex === 'all' ? 'All' : sexLabel(sex),
-        section: section === 'all' ? 'All sections' : section,
-        caseHistory: CASE_FILTERS.find((item) => item.value === caseHistory)?.label ?? 'All records',
-        studentCount: filtered.length,
-        withCase,
-        withSanction,
-        statuses,
-        grades,
-        sections,
-        violations,
+        grade: reportFilters.grade === 'all' ? 'All grades' : `Grade ${reportFilters.grade}`,
+        sex: reportFilters.sex === 'all' ? 'All' : sexLabel(reportFilters.sex),
+        section: reportFilters.section === 'all' ? 'All sections' : reportFilters.section,
+        status: reportFilters.status === 'all' ? 'All statuses' : statusLabel(reportFilters.status),
+        caseViolations: reportFilters.violations.length === 0
+          ? 'All case violations'
+          : reportFilters.violations
+            .map((violation) => optionLabel(VIOLATION_OPTIONS, violation))
+            .join(', '),
+        studentCount: reportStudents.length,
+        withCase: reportWithCase,
+        withSanction: reportWithSanction,
+        statuses: reportStatuses,
+        grades: reportGrades,
+        sections: reportSections,
+        violations: violationShares(reportMarks, reportStudents, year),
       })
       downloadPdf(blob, `guidance-dashboard-${todayInputValue()}.pdf`)
+      setReportOpen(false)
     } catch (caught) {
       setReportError(messageFrom(caught))
     } finally {
@@ -188,14 +226,21 @@ export function OverviewPage() {
             <button type="button" className="btn btn-ghost" disabled={listBusy || loading || year === 'all'} onClick={downloadStudentList}>
               {listBusy ? 'Preparing…' : 'Download student list'}
             </button>
-            <button type="button" className="btn btn-primary" disabled={busy || loading} onClick={() => void downloadReport()}>
-              {busy ? 'Preparing…' : 'Download report'}
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy || loading}
+              onClick={() => {
+                setReportError(null)
+                setReportOpen(true)
+              }}
+            >
+              Download report
             </button>
           </>
         }
       />
       {error ? <Banner tone="error">{error}</Banner> : null}
-      {markError ? <Banner tone="error">{markError}</Banner> : null}
       {reportError ? <Banner tone="error">{reportError}</Banner> : null}
       {loading ? <p className="muted">Loading records…</p> : (
         <>
@@ -221,7 +266,7 @@ export function OverviewPage() {
               </Field>
             </div>
             <StatCard label="Student count" value={String(filtered.length)} icon="students" />
-            <StatCard label="With a case history" value={String(withHistory)} icon="cases" />
+            <StatCard label="With a case history" value={String(withCase)} icon="cases" />
           </div>
           <section className="status-strip" aria-label="Status percentages">
             {statuses.map((item) => (
@@ -286,6 +331,206 @@ export function OverviewPage() {
           </section>
         </>
       )}
+      {reportOpen ? (
+        <ReportFilterDialog
+          students={students}
+          caseIndex={caseIndex}
+          year={year}
+          initialFilters={{ grade, section, sex, status: 'all', violations: [] }}
+          busy={busy}
+          error={reportError}
+          onClose={() => {
+            if (!busy) setReportOpen(false)
+          }}
+          onGenerate={(filters) => void downloadReport(filters)}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+function studentsMatchingReportFilters(
+  students: Student[],
+  caseIndex: CaseIndex,
+  year: string,
+  filters: ReportFilters,
+): Student[] {
+  return students.filter((student) => {
+    if (filters.grade !== 'all' && student.grade_level !== filters.grade) return false
+    if (filters.section !== 'all' && student.section !== filters.section) return false
+    if (filters.sex !== 'all' && student.sex !== filters.sex) return false
+    if (filters.status !== 'all' && student.status !== filters.status) return false
+    if (filters.violations.length === 0) return true
+    return marksInYear(caseIndex, student.id, year).some((mark) => (
+      mark.violations.some((violation) => filters.violations.includes(violation))
+    ))
+  })
+}
+
+function ReportFilterDialog({
+  students,
+  caseIndex,
+  year,
+  initialFilters,
+  busy,
+  error,
+  onClose,
+  onGenerate,
+}: {
+  students: Student[]
+  caseIndex: CaseIndex
+  year: string
+  initialFilters: ReportFilters
+  busy: boolean
+  error: string | null
+  onClose: () => void
+  onGenerate: (filters: ReportFilters) => void
+}) {
+  const [filters, setFilters] = useState(initialFilters)
+  const grades = useMemo(
+    () => [...new Set(students.map((student) => student.grade_level))].sort(gradeSort),
+    [students],
+  )
+  const sections = useMemo(
+    () => [...new Set(
+      students
+        .filter((student) => filters.grade === 'all' || student.grade_level === filters.grade)
+        .map((student) => student.section),
+    )].sort((a, b) => a.localeCompare(b)),
+    [filters.grade, students],
+  )
+  const matchingCount = studentsMatchingReportFilters(students, caseIndex, year, filters).length
+
+  function toggleViolation(violation: ViolationType) {
+    setFilters((current) => ({
+      ...current,
+      violations: current.violations.includes(violation)
+        ? current.violations.filter((item) => item !== violation)
+        : [...current.violations, violation],
+    }))
+  }
+
+  return (
+    <div className="modal-back" role="presentation" onMouseDown={onClose}>
+      <div
+        className="modal modal-wide"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="report-filter-title"
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <h2 id="report-filter-title">Report filters</h2>
+        <p className="muted">
+          {`Combine any filters below. Selected case violations match students with any chosen violation in ${
+            year === 'all' ? 'any school year' : `school year ${year}`
+          }.`}
+        </p>
+        <div className="split">
+          <Field label="Grade">
+            <select
+              value={filters.grade}
+              onChange={(event) => {
+                const nextGrade = event.target.value
+                const validSections = new Set(
+                  students
+                    .filter((student) => nextGrade === 'all' || student.grade_level === nextGrade)
+                    .map((student) => student.section),
+                )
+                setFilters((current) => ({
+                  ...current,
+                  grade: nextGrade,
+                  section: current.section === 'all' || validSections.has(current.section)
+                    ? current.section
+                    : 'all',
+                }))
+              }}
+            >
+              <option value="all">All grades</option>
+              {grades.map((item) => <option key={item} value={item}>Grade {item}</option>)}
+            </select>
+          </Field>
+          <Field label="Section">
+            <select
+              value={filters.section}
+              onChange={(event) => setFilters((current) => ({ ...current, section: event.target.value }))}
+            >
+              <option value="all">All sections</option>
+              {sections.map((item) => <option key={item} value={item}>{item}</option>)}
+            </select>
+          </Field>
+        </div>
+        <div className="split">
+          <Field label="Gender">
+            <select
+              value={filters.sex}
+              onChange={(event) => setFilters((current) => ({
+                ...current,
+                sex: event.target.value as SexFilter,
+              }))}
+            >
+              <option value="all">All genders</option>
+              {SEX_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Status">
+            <select
+              value={filters.status}
+              onChange={(event) => setFilters((current) => ({
+                ...current,
+                status: event.target.value as GuidanceStatus | 'all',
+              }))}
+            >
+              <option value="all">All statuses</option>
+              {STATUS_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+          </Field>
+        </div>
+        <fieldset className="choice-field">
+          <legend>Case violations</legend>
+          <div className="choice-grid">
+            <label className={`choice-card${filters.violations.length === 0 ? ' choice-card-selected' : ''}`}>
+              <input
+                type="checkbox"
+                checked={filters.violations.length === 0}
+                onChange={() => setFilters((current) => ({ ...current, violations: [] }))}
+              />
+              <span>All case violations</span>
+            </label>
+            {VIOLATION_OPTIONS.map((option) => {
+              const checked = filters.violations.includes(option.value)
+              return (
+                <label key={option.value} className={`choice-card${checked ? ' choice-card-selected' : ''}`}>
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleViolation(option.value)}
+                  />
+                  <span>{option.label}</span>
+                </label>
+              )
+            })}
+          </div>
+        </fieldset>
+        <p className="muted report-match-count">
+          {matchingCount} {matchingCount === 1 ? 'student matches' : 'students match'} these filters.
+        </p>
+        {error ? <Banner tone="error">{error}</Banner> : null}
+        <div className="form-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={busy || matchingCount === 0}
+            onClick={() => onGenerate(filters)}
+          >
+            {busy ? 'Generating…' : 'Generate report'}
+          </button>
+        </div>
+      </div>
     </div>
   )
 }

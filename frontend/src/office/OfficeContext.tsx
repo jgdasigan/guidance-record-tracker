@@ -7,9 +7,9 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { fetchAlerts, fetchSchool, fetchStudents } from '../lib/api.ts'
+import { fetchAlerts, fetchCaseMarks, fetchSchool, fetchStudents } from '../lib/api.ts'
 import { supabase } from '../lib/supabase.ts'
-import type { AlertRow, SchoolSettings, Student } from '../lib/types.ts'
+import type { AlertRow, CaseMark, SchoolSettings, Student } from '../lib/types.ts'
 
 const DEFAULT_SCHOOL: SchoolSettings = {
   school_name: 'School Guidance Office',
@@ -18,6 +18,7 @@ const DEFAULT_SCHOOL: SchoolSettings = {
 
 interface OfficeValue {
   students: Student[]
+  caseMarks: CaseMark[]
   alerts: AlertRow[]
   openAlerts: AlertRow[]
   school: SchoolSettings
@@ -30,6 +31,7 @@ const OfficeContext = createContext<OfficeValue | null>(null)
 
 export function OfficeProvider({ children }: { children: ReactNode }) {
   const [students, setStudents] = useState<Student[]>([])
+  const [caseMarks, setCaseMarks] = useState<CaseMark[]>([])
   const [alerts, setAlerts] = useState<AlertRow[]>([])
   const [school, setSchool] = useState<SchoolSettings>(DEFAULT_SCHOOL)
   const [loading, setLoading] = useState(true)
@@ -37,12 +39,14 @@ export function OfficeProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     try {
-      const [nextStudents, nextAlerts, nextSchool] = await Promise.all([
+      const [nextStudents, nextCaseMarks, nextAlerts, nextSchool] = await Promise.all([
         fetchStudents(),
+        fetchCaseMarks(),
         fetchAlerts(),
         fetchSchool(),
       ])
       setStudents(nextStudents)
+      setCaseMarks(nextCaseMarks)
       setAlerts(nextAlerts)
       if (nextSchool) setSchool(nextSchool)
       setError(null)
@@ -73,6 +77,9 @@ export function OfficeProvider({ children }: { children: ReactNode }) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'students' }, () => {
         void refresh()
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'case_history' }, () => {
+        void refresh()
+      })
       .subscribe()
     return () => {
       window.removeEventListener('focus', onFocus)
@@ -82,13 +89,14 @@ export function OfficeProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<OfficeValue>(() => ({
     students,
+    caseMarks,
     alerts,
     openAlerts: alerts.filter((alert) => alert.acknowledged_at == null),
     school,
     loading,
     error,
     refresh,
-  }), [alerts, error, loading, refresh, school, students])
+  }), [alerts, caseMarks, error, loading, refresh, school, students])
 
   return <OfficeContext.Provider value={value}>{children}</OfficeContext.Provider>
 }
