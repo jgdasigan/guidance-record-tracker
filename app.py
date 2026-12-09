@@ -3,6 +3,7 @@
 # with it. Counselor login and student records stay in the browser, under
 # Supabase row-level security, so this file has no database password.
 import filecmp
+import hashlib
 import shutil
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -77,9 +78,10 @@ def frontend_src() -> str:
     # this page, so the frame never reaches the React build.
     page = st.context.url or ""
     host = (urlsplit(page).hostname or "").lower()
-    if host.endswith(".streamlit.app"):
-        return "/~/+/app/static/index.html"
-    return "/app/static/index.html"
+    base_url = "/~/+/app/static/index.html" if host.endswith(".streamlit.app") else "/app/static/index.html"
+    # A content version prevents the browser from reusing an older single-file build.
+    version = hashlib.sha256(PUBLISHED_PAGE.read_bytes()).hexdigest()[:12]
+    return f"{base_url}?v={version}"
 
 
 def publish_frontend() -> bool:
