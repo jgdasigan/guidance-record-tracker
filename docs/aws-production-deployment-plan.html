@@ -1,0 +1,742 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AWS Production Deployment Plan</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 15mm 14mm 16mm;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      color: #172033;
+      background: #ffffff;
+      font: 9.5pt/1.4 "Segoe UI", Arial, sans-serif;
+    }
+
+    h1,
+    h2,
+    h3,
+    p {
+      margin-top: 0;
+    }
+
+    h1 {
+      max-width: 150mm;
+      margin-bottom: 5mm;
+      color: #102a56;
+      font-size: 30pt;
+      line-height: 1.08;
+      letter-spacing: -0.5pt;
+    }
+
+    h2 {
+      margin-bottom: 3mm;
+      color: #102a56;
+      font-size: 16pt;
+      line-height: 1.2;
+    }
+
+    h3 {
+      margin-bottom: 2mm;
+      color: #163d77;
+      font-size: 11pt;
+    }
+
+    p {
+      margin-bottom: 3mm;
+    }
+
+    ul,
+    ol {
+      margin: 0 0 3mm;
+      padding-left: 5mm;
+    }
+
+    li {
+      margin-bottom: 1mm;
+    }
+
+    code {
+      color: #173a6d;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 9pt;
+    }
+
+    .page {
+      break-after: page;
+      min-height: 260mm;
+      position: relative;
+    }
+
+    .page:last-child {
+      break-after: auto;
+    }
+
+    .cover {
+      display: flex;
+      min-height: 260mm;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 8mm 4mm 4mm;
+    }
+
+    .eyebrow {
+      margin-bottom: 6mm;
+      color: #2b67a5;
+      font-size: 9pt;
+      font-weight: 700;
+      letter-spacing: 1.3pt;
+      text-transform: uppercase;
+    }
+
+    .subtitle {
+      max-width: 145mm;
+      color: #4a5870;
+      font-size: 14pt;
+      line-height: 1.45;
+    }
+
+    .decision {
+      margin: 12mm 0 8mm;
+      padding: 6mm;
+      border-left: 2.5mm solid #2b67a5;
+      background: #eef5fb;
+    }
+
+    .decision strong {
+      display: block;
+      margin-bottom: 2mm;
+      color: #102a56;
+      font-size: 13pt;
+    }
+
+    .meta {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4mm;
+    }
+
+    .meta-item {
+      padding-top: 3mm;
+      border-top: 0.4mm solid #cbd6e5;
+    }
+
+    .meta-label {
+      display: block;
+      margin-bottom: 1mm;
+      color: #6a7588;
+      font-size: 8pt;
+      font-weight: 700;
+      letter-spacing: 0.4pt;
+      text-transform: uppercase;
+    }
+
+    .section-header {
+      margin-bottom: 4mm;
+      padding-bottom: 3mm;
+      border-bottom: 0.5mm solid #b9c9dc;
+    }
+
+    .section-number {
+      display: block;
+      margin-bottom: 1mm;
+      color: #2b67a5;
+      font-size: 8pt;
+      font-weight: 700;
+      letter-spacing: 1pt;
+      text-transform: uppercase;
+    }
+
+    .architecture {
+      display: grid;
+      grid-template-columns: 1fr 8mm 1fr 8mm 1fr;
+      align-items: stretch;
+      margin: 7mm 0;
+    }
+
+    .architecture-node {
+      min-height: 47mm;
+      padding: 5mm;
+      border: 0.4mm solid #b9c9dc;
+      border-radius: 2mm;
+      background: #f7f9fc;
+    }
+
+    .architecture-node strong {
+      display: block;
+      margin-bottom: 3mm;
+      color: #102a56;
+      font-size: 12pt;
+    }
+
+    .architecture-node span {
+      display: block;
+      margin-bottom: 1.5mm;
+      color: #4a5870;
+      font-size: 9pt;
+    }
+
+    .arrow {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #2b67a5;
+      font-size: 18pt;
+      font-weight: 700;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4mm;
+    }
+
+    .card {
+      break-inside: avoid;
+      padding: 4mm;
+      border: 0.4mm solid #cbd6e5;
+      border-radius: 2mm;
+      background: #ffffff;
+    }
+
+    .card p:last-child,
+    .card ul:last-child {
+      margin-bottom: 0;
+    }
+
+    .callout {
+      break-inside: avoid;
+      margin: 4mm 0;
+      padding: 3mm 4mm;
+      border-left: 1.5mm solid #d18b20;
+      background: #fff8e9;
+    }
+
+    .callout strong {
+      display: block;
+      margin-bottom: 1.5mm;
+      color: #70470d;
+    }
+
+    .success {
+      border-left-color: #27835a;
+      background: #edf8f2;
+    }
+
+    .success strong {
+      color: #175a3d;
+    }
+
+    table {
+      width: 100%;
+      margin: 3mm 0;
+      border-collapse: collapse;
+      break-inside: avoid;
+      font-size: 8.5pt;
+    }
+
+    th,
+    td {
+      padding: 2mm 2.5mm;
+      border-bottom: 0.3mm solid #d8e0ea;
+      text-align: left;
+      vertical-align: top;
+    }
+
+    th {
+      color: #ffffff;
+      background: #163d77;
+      font-size: 8pt;
+      letter-spacing: 0.25pt;
+      text-transform: uppercase;
+    }
+
+    tbody tr:nth-child(even) {
+      background: #f6f8fb;
+    }
+
+    .cost {
+      white-space: nowrap;
+      text-align: right;
+      font-weight: 700;
+    }
+
+    .total-row td {
+      color: #102a56;
+      background: #e9f1f9;
+      font-weight: 700;
+    }
+
+    .small {
+      color: #6a7588;
+      font-size: 8.5pt;
+    }
+
+    .footer {
+      margin-top: 5mm;
+      padding-top: 3mm;
+      border-top: 0.3mm solid #d8e0ea;
+      color: #7a8495;
+      font-size: 8pt;
+    }
+
+    .checklist {
+      list-style: none;
+      padding-left: 0;
+    }
+
+    .checklist li {
+      padding: 1.5mm 0 1.5mm 6mm;
+      border-bottom: 0.3mm solid #e3e8ef;
+      position: relative;
+    }
+
+    .checklist li::before {
+      content: "✓";
+      position: absolute;
+      left: 0;
+      color: #27835a;
+      font-weight: 700;
+    }
+
+    .checklist.compact li {
+      margin-bottom: 0;
+      padding-top: 0.7mm;
+      padding-bottom: 0.7mm;
+      font-size: 8.6pt;
+    }
+  </style>
+</head>
+<body>
+  <section class="page cover">
+    <div>
+      <div class="eyebrow">Guidance Record and Status System</div>
+      <h1>AWS Production Deployment Plan</h1>
+      <p class="subtitle">
+        Lowest-cost production architecture using Amplify Basic hosting and AWS serverless
+        services, without a custom domain, Streamlit, or always-on compute.
+      </p>
+
+      <div class="decision">
+        <strong>Selected direction</strong>
+        Amplify Basic → Cognito → API Gateway HTTP API → Lambda → DynamoDB + private S3
+        document storage
+      </div>
+    </div>
+
+    <div>
+      <div class="meta">
+        <div class="meta-item">
+          <span class="meta-label">Frontend URL</span>
+          <span>Amplify-managed <code>amplifyapp.com</code></span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-label">Target cost</span>
+          <span>Approximately USD $1–14/month</span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-label">Prepared</span>
+          <span>9 December 2026</span>
+        </div>
+      </div>
+      <div class="footer">
+        Production planning estimate. Actual cost depends on AWS Region, usage, file volume,
+        log retention, and optional security controls.
+      </div>
+    </div>
+  </section>
+
+  <section class="page">
+    <div class="section-header">
+      <span class="section-number">Section 1</span>
+      <h2>Architecture</h2>
+    </div>
+
+    <div class="architecture">
+      <div class="architecture-node">
+        <strong>Managed frontend</strong>
+        <span>Amplify Basic</span>
+        <span>Managed CDN and TLS</span>
+        <span>AWS WAF and Shield Standard</span>
+        <span>Git-connected deployments</span>
+      </div>
+      <div class="arrow">→</div>
+      <div class="architecture-node">
+        <strong>Identity and API</strong>
+        <span>Amazon Cognito User Pool</span>
+        <span>HTTP API JWT authorizer</span>
+        <span>ARM64 Lambda functions</span>
+        <span>Admin/counselor authorization</span>
+      </div>
+      <div class="arrow">→</div>
+      <div class="architecture-node">
+        <strong>Data layer</strong>
+        <span>DynamoDB on-demand</span>
+        <span>Private S3 documents</span>
+        <span>DynamoDB Streams</span>
+        <span>CloudWatch monitoring</span>
+      </div>
+    </div>
+
+    <div class="callout success">
+      <strong>Why this direction</strong>
+      No server remains online while idle. Each backend component scales independently and
+      is billed primarily by requests or storage. Amplify handles frontend delivery and
+      HTTPS without Route 53 or a purchased domain.
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3>Amplify hosting</h3>
+        <ul>
+          <li>Deploy the Vite React build from a permanent production branch.</li>
+          <li>Use the assigned <code>https://branch.app-id.amplifyapp.com</code> URL.</li>
+          <li>Remove the Streamlit wrapper and Python runtime.</li>
+          <li>Remove single-file bundling and emit cacheable hashed JS/CSS assets.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Application boundary</h3>
+        <ul>
+          <li>The browser never receives AWS database credentials.</li>
+          <li>All record access passes through the authenticated HTTP API.</li>
+          <li>Lambda enforces roles, edit windows, and workflow rules.</li>
+          <li>S3 access uses short-lived, record-scoped signed URLs.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="callout">
+      <strong>Amplify Basic availability constraint</strong>
+      Basic never creates an Amplify charge because resources pause when a hard allowance
+      is exhausted. Usage must be monitored and the team must have an upgrade threshold for
+      Amplify Pro before uninterrupted access becomes operationally critical.
+    </div>
+
+    <div class="footer">AWS Production Deployment Plan · Architecture</div>
+  </section>
+
+  <section class="page">
+    <div class="section-header">
+      <span class="section-number">Section 2</span>
+      <h2>Data and API design</h2>
+    </div>
+
+    <div class="grid-2">
+      <div>
+        <h3>Student-centered DynamoDB design</h3>
+        <p>
+          Store each student's profile and related records in one partition. This supports
+          the dominant workflow: opening a student and retrieving cases, plans, sessions,
+          status history, forms, and document metadata.
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th>Key</th>
+              <th>Example</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Partition key</td>
+              <td><code>STUDENT#studentId</code></td>
+            </tr>
+            <tr>
+              <td>Profile sort key</td>
+              <td><code>PROFILE</code></td>
+            </tr>
+            <tr>
+              <td>Case sort key</td>
+              <td><code>CASE#date#caseId</code></td>
+            </tr>
+            <tr>
+              <td>Session sort key</td>
+              <td><code>SESSION#date#sessionId</code></td>
+            </tr>
+            <tr>
+              <td>Status sort key</td>
+              <td><code>STATUS#date#eventId</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div>
+        <h3>Indexes and aggregates</h3>
+        <ul>
+          <li>
+            Directory index: school year, grade, section, and normalized student name.
+          </li>
+          <li>
+            Status index: status and update date for filtered student lists.
+          </li>
+          <li>
+            Alert index: acknowledgement state and creation date.
+          </li>
+          <li>
+            Optional document index: student and upload date.
+          </li>
+        </ul>
+        <p>
+          DynamoDB Streams invokes a Lambda projection worker that maintains reporting
+          counters by school year, grade, section, sex, status, and violation. Dashboard
+          requests read these aggregates instead of scanning student records.
+        </p>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Workflow consistency</h3>
+      <p>Use DynamoDB transactions when one action changes multiple records:</p>
+      <ul>
+        <li>Status update + append-only status event</li>
+        <li>Parent-conference case + alert creation</li>
+        <li>Student deletion marker + asynchronous document cleanup request</li>
+        <li>Document metadata + confirmed S3 object state</li>
+      </ul>
+    </div>
+
+    <h3 style="margin-top: 6mm;">HTTP API structure</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>Area</th>
+          <th>Representative routes</th>
+          <th>Authorization</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Students</td>
+          <td><code>GET/POST /students</code>, <code>GET/PATCH /students/{id}</code></td>
+          <td>Staff; delete restricted to admin</td>
+        </tr>
+        <tr>
+          <td>Records</td>
+          <td><code>/students/{id}/cases</code>, <code>/plans</code>, <code>/sessions</code></td>
+          <td>Staff with workflow validation</td>
+        </tr>
+        <tr>
+          <td>Documents</td>
+          <td><code>POST /documents/upload-url</code>, <code>GET /documents/{id}/url</code></td>
+          <td>Staff; signed URLs expire quickly</td>
+        </tr>
+        <tr>
+          <td>Administration</td>
+          <td><code>/staff</code>, <code>/settings</code>, <code>/audit</code></td>
+          <td>Admin only where applicable</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="footer">AWS Production Deployment Plan · Data and API</div>
+  </section>
+
+  <section class="page">
+    <div class="section-header">
+      <span class="section-number">Section 3</span>
+      <h2>Security and operations baseline</h2>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Area</th>
+          <th>Production requirement</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Identity</td>
+          <td>Cognito groups for admin and counselor; MFA required for administrators.</td>
+        </tr>
+        <tr>
+          <td>Authorization</td>
+          <td>Lambda verifies JWT claims and permissions on every request.</td>
+        </tr>
+        <tr>
+          <td>Documents</td>
+          <td>Block public access, enable versioning, validate type/size, and issue short-lived signed URLs.</td>
+        </tr>
+        <tr>
+          <td>Database</td>
+          <td>Encryption, point-in-time recovery, deletion protection, and least-privilege IAM.</td>
+        </tr>
+        <tr>
+          <td>Audit</td>
+          <td>Append-only application audit records. Never write student details into operational logs.</td>
+        </tr>
+        <tr>
+          <td>Secrets</td>
+          <td>No long-lived AWS credentials in source code, browser bundles, or CI settings.</td>
+        </tr>
+        <tr>
+          <td>Delivery</td>
+          <td>AWS CDK for infrastructure and GitHub Actions OIDC for deployments.</td>
+        </tr>
+        <tr>
+          <td>Monitoring</td>
+          <td>CloudWatch alarms, AWS Budget alerts, error-rate alarms, and restore drills.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3>Document upload sequence</h3>
+        <ol>
+          <li>Client requests an upload URL and provides metadata.</li>
+          <li>API validates the user, student, file type, and size.</li>
+          <li>API returns a short-lived URL restricted to one object key.</li>
+          <li>Client uploads directly to the private document bucket.</li>
+          <li>API confirms the object and writes document metadata.</li>
+        </ol>
+      </div>
+      <div class="card">
+        <h3>Operational controls</h3>
+        <ul class="checklist">
+          <li>Separate development and production AWS accounts</li>
+          <li>Production data excluded from developer environments</li>
+          <li>Reserved Lambda concurrency to cap runaway cost</li>
+          <li>CloudWatch log expiration configured</li>
+          <li>S3 lifecycle policy for old document versions</li>
+          <li>Quarterly restore test with documented evidence</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3 style="margin-top: 7mm;">Deployment pipeline</h3>
+    <div class="grid-2">
+      <div class="card">
+        <h3>Frontend</h3>
+        <p>
+          Amplify watches the production branch, runs tests and the Vite build, then
+          publishes immutable assets to the managed CDN. Failed builds do not replace the
+          active release.
+        </p>
+      </div>
+      <div class="card">
+        <h3>Backend</h3>
+        <p>
+          CI authenticates to AWS through OIDC, runs unit and contract tests, synthesizes
+          the CDK stack, deploys Lambda/API changes, and executes post-deployment smoke tests.
+        </p>
+      </div>
+    </div>
+
+    <div class="footer">AWS Production Deployment Plan · Security and Operations</div>
+  </section>
+
+  <section class="page">
+    <div class="section-header">
+      <span class="section-number">Section 4</span>
+      <h2>Cost model and release gates</h2>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Service</th>
+          <th class="cost">Monthly estimate</th>
+          <th>Cost direction</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Amplify Basic frontend</td>
+          <td class="cost">$0</td>
+          <td>Included within 1M CDN requests, 100 GB transfer, and compute allowances.</td>
+        </tr>
+        <tr>
+          <td>Amazon Cognito</td>
+          <td class="cost">$0</td>
+          <td>Small staff population should remain within the included monthly users.</td>
+        </tr>
+        <tr>
+          <td>HTTP API + Lambda</td>
+          <td class="cost">$0–3</td>
+          <td>Pay per request; low school traffic normally remains near free allowances.</td>
+        </tr>
+        <tr>
+          <td>DynamoDB on-demand</td>
+          <td class="cost">$0–3</td>
+          <td>Request and storage based; point-in-time recovery adds usage-based cost.</td>
+        </tr>
+        <tr>
+          <td>Private S3 documents</td>
+          <td class="cost">$0–1</td>
+          <td>Driven by uploaded scans, generated PDFs, requests, and old versions.</td>
+        </tr>
+        <tr>
+          <td>CloudWatch and optional KMS key</td>
+          <td class="cost">$1–7</td>
+          <td>Control log volume and retention; customer-managed encryption keys are optional.</td>
+        </tr>
+        <tr class="total-row">
+          <td>Planning total</td>
+          <td class="cost">$1–14</td>
+          <td>No custom domain or Route 53 hosted zone.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <p class="small">
+      Estimates are not an AWS quote. Prices and free allowances vary by Region and may
+      change. Taxes, premium support, incident-response tooling, and engineering labor are
+      excluded.
+    </p>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3>Amplify Basic allowance</h3>
+        <ul>
+          <li>5 vCPU-hours of build and hosting compute</li>
+          <li>400 GB-hours of compute memory</li>
+          <li>1 million CDN requests</li>
+          <li>100 GB of data transfer</li>
+          <li>Hard pause when applicable allowances are exhausted</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Upgrade to Amplify Pro when</h3>
+        <ul>
+          <li>Any critical allowance reaches 70% consistently</li>
+          <li>Interruption at the monthly cap is unacceptable</li>
+          <li>Custom WAF rules are required</li>
+          <li>More environments, apps, or branch capacity is needed</li>
+          <li>Operational ownership requires paid production capacity</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="callout">
+      <strong>URL continuity</strong>
+      Keep one permanent production branch and do not delete or recreate the Amplify app.
+      The assigned URL changes if the app is recreated. Register that exact URL in Cognito
+      callback/logout settings and verify that the school network allows
+      <code>amplifyapp.com</code>.
+    </div>
+
+    <h3 style="margin-top: 3mm;">Release gates</h3>
+    <ul class="checklist compact">
+      <li>Authorization tests cover counselor and administrator actions</li>
+      <li>Migration reconciliation confirms every student and related record</li>
+      <li>Backup restoration succeeds in an isolated environment</li>
+      <li>Document upload/download tests verify access isolation</li>
+      <li>Dashboard aggregates match source records</li>
+      <li>Budget, error-rate, throttling, and storage alarms are active</li>
+      <li>Rollback and incident runbooks are reviewed by the operator</li>
+    </ul>
+
+  </section>
+</body>
+</html>
