@@ -971,10 +971,11 @@ function DocumentsSection({
     <section className="panel">
       <div className="section-head">
         <h2>Documents</h2>
-        {/* <div className="page-actions">
-          <Link className="btn btn-primary" to={`/students/${student.id}/call-slip`}>Create call slip</Link>
-          <Link className="btn btn-ghost" to={`/students/${student.id}/waiver`}>Create waiver</Link>
-        </div> */}
+        {student.status === 'cleared' ? (
+          <Link className="btn btn-primary" to={`/students/${student.id}/good-moral`}>
+            Generate Good Moral Certificate
+          </Link>
+        ) : null}
       </div>
       <h3>Call slips</h3>
       {detail.callSlips.length === 0 ? <p className="muted">No call slips yet.</p> : (

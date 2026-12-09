@@ -21,7 +21,7 @@ create table public.profiles (
 
 create table public.school_settings (
     id          boolean primary key default true check (id),
-    school_name text not null default 'School Guidance Office',
+    school_name text not null default 'Napindan Integrated School',
     office_name text not null default 'Guidance and Counseling Office'
 );
 

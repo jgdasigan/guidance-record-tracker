@@ -12,7 +12,7 @@ export function Shell({ children }: { children: ReactNode }) {
     <div className="shell">
       <nav className="nav">
         <div className="brand">
-          <strong>Napindan Integrated High School</strong>
+          <strong>Napindan Integrated School</strong>
           <span>Guidance Student Records</span>
         </div>
         <NavLink to="/dashboard">Dashboard</NavLink>

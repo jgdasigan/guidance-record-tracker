@@ -12,7 +12,7 @@ import { supabase } from '../lib/supabase.ts'
 import type { AlertRow, CaseMark, SchoolSettings, Student } from '../lib/types.ts'
 
 const DEFAULT_SCHOOL: SchoolSettings = {
-  school_name: 'School Guidance Office',
+  school_name: 'Napindan Integrated School',
   office_name: 'Guidance and Counseling Office',
 }
 

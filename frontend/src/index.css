@@ -119,7 +119,7 @@ code {
 
 .nav a:active { transform: scale(0.98); }
 
-.brand { padding: 4px 10px 16px; display: grid; font-size: 1.3rem; }
+.brand { padding: 4px 10px 16px; display: grid; font-size: 1.0rem; }
 
 .brand span, .who span, .muted { color: var(--muted); font-size: 0.92rem; }
 
