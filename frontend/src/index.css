@@ -553,6 +553,13 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator:hover {
 
 .split:has(> :nth-child(4):last-child) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 
+.case-remarks-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  align-items: start;
+  gap: 12px;
+}
+
 .panel input,
 .panel select,
 .panel textarea,
@@ -1281,6 +1288,17 @@ input.roster-select-record {
 .incident-fields:last-child { margin-bottom: 0; }
 .incident-fields .field:last-child { margin-bottom: 0; }
 .narrative-draft-action { display: flex; justify-content: flex-end; margin-block-end: 10px; }
+.narrative-draft-hint { color: var(--muted); font-size: .75rem; line-height: 1.5; }
+.narrative-case-context {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: var(--control-size);
+}
+.narrative-case-context p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .incident-checklist {
   display: grid;

@@ -167,12 +167,14 @@ function IncidentFields({ draft, values, update, violations }: {
         }
         const draftTarget = field.key === 'what_happened' || field.key === 'how_happened' || field.key === 'people_present'
           ? field.key : undefined
-        const incidentFacts = typeof values.what_happened === 'string' ? values.what_happened : ''
+        const caseSummary = draft.values.what_happened
+        const incidentFacts = typeof values.what_happened === 'string' ? values.what_happened.trim() : ''
         return (
           <div className="field" key={field.key}>
             <label htmlFor={id}><span>{field.label}</span></label>
             {field.kind === 'textarea' ? <textarea {...control} rows={3} /> : <input {...control} />}
-            {draftTarget ? <NarrativeDraftButton target={draftTarget} facts={text.trim() || incidentFacts}
+            {draftTarget ? <NarrativeDraftButton target={draftTarget} facts={text}
+              caseContext={incidentFacts || (typeof caseSummary === 'string' ? caseSummary : '')}
               violations={violations} onApply={changeText} /> : null}
           </div>
         )

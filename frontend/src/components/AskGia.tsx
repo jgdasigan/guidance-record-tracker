@@ -14,8 +14,8 @@ type Message =
   | { id: string; sender: 'assistant'; answer: GiaAnswer }
 
 const welcome = 'Hi! I’m Gia. I can help with student records, recent cases, action plans, and open alerts. What would you like to know?'
-const rosterPrompts = ['Summarize the student records', 'Show school-wide open alerts', 'Find student', 'Analyze the student records']
-const recordPrompts = ['Summarize this student', 'Show recent cases for this student', 'Show action plans for this student', 'Analyze this student']
+const recordPrompts = ['Summarize the student records', 'Show school-wide open alerts', 'Find student', 'Analyze the student records']
+// const recordPrompts = ['Summarize this student', 'Show recent cases for this student', 'Show action plans for this student', 'Analyze this student']
 const icons = {
   bot: 'M12 8V4H8m-4 9H2m20 0h-2M7 8h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3ZM9 13v2m6-2v2',
   clear: 'M3 6h18m-2 0v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m4 0V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m-5 4v7m4-7v7',

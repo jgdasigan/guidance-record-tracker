@@ -7,7 +7,7 @@ import { Modal, useModal } from '../components/Modal.tsx'
 import { StudentBreadcrumbs } from '../components/StudentBreadcrumbs.tsx'
 import { useAnimatedDismiss } from '../components/useAnimatedDismiss.ts'
 import { Banner, Field, FilePicker, OpenFileButton, SavedFiles, StatusPill, useEditWindow } from '../components/ui.tsx'
-import { NarrativeDraftButton } from '../components/NarrativeDraftButton.tsx'
+import { combineDraftFacts, NarrativeDraftButton } from '../components/NarrativeDraftButton.tsx'
 import {
   createCase,
   createPlan,
@@ -655,7 +655,8 @@ function CasesSection({
           <Field label="Narrative">
             <textarea value={narrative} onChange={(event) => setNarrative(event.target.value)} rows={4} required />
           </Field>
-          <NarrativeDraftButton target="narrative" facts={narrative.trim() || additionalNotes} violations={violations} onApply={setNarrative} disabled={busy} />
+          <NarrativeDraftButton target="narrative" facts={narrative} caseContext={combineDraftFacts(narrative, additionalNotes)}
+            violations={violations} onApply={setNarrative} disabled={busy} />
           <div className="split">
             <Field label="Perpetrator">
               <input value={perpetrator} onChange={(event) => setPerpetrator(event.target.value)} />
@@ -676,27 +677,8 @@ function CasesSection({
           {sanctions.includes('parent_conference') ? (
             <Banner tone="warn">Saving this record creates a parent conference alert.</Banner>
           ) : null}
-          <div className="split">
-            <Field label="Remarks status">
-              <select
-                value={sanctions.length === 0 ? 'pending' : sanctionProgress}
-                disabled={sanctions.length === 0}
-                onChange={(event) => setSanctionProgress(event.target.value as SanctionProgress)}
-              >
-                {SANCTION_PROGRESS_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>{option.label}</option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Remarks">
-              <textarea
-                value={sanctionRemarks}
-                onChange={(event) => setSanctionRemarks(event.target.value)}
-                rows={3}
-                placeholder="Add completion details or the next required action."
-              />
-            </Field>
-          </div>
+          <CaseRemarksFields hasSanctions={sanctions.length > 0} status={sanctionProgress} onStatusChange={setSanctionProgress}
+            remarks={sanctionRemarks} onRemarksChange={setSanctionRemarks} />
           <FilePicker
             label="Attach files (optional)"
             accept={ATTACHABLE_ACCEPT}
@@ -716,6 +698,31 @@ function CasesSection({
         </form>
       </details>
     </section>
+  )
+}
+
+function CaseRemarksFields({ hasSanctions, status, onStatusChange, remarks, onRemarksChange }: {
+  hasSanctions: boolean
+  status: SanctionProgress
+  onStatusChange: (status: SanctionProgress) => void
+  remarks: string
+  onRemarksChange: (remarks: string) => void
+}) {
+  return (
+    <div className="case-remarks-fields">
+      <Field label="Remarks status">
+        <select value={hasSanctions ? status : 'pending'} disabled={!hasSanctions}
+          onChange={(event) => onStatusChange(event.target.value as SanctionProgress)}>
+          {SANCTION_PROGRESS_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>{option.label}</option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Remarks">
+        <textarea value={remarks} onChange={(event) => onRemarksChange(event.target.value)} rows={3}
+          placeholder="Add completion details or the next required action." />
+      </Field>
+    </div>
   )
 }
 
@@ -835,7 +842,7 @@ function PlansSection({
       ) : (
         <ul className="entries">
           {detail.plans.map((plan) => (
-            <PlanEntry key={plan.id} plan={plan} onChanged={onChanged} onStatus={(next) => changeStatus(plan.id, next)} />
+            <PlanEntry key={plan.id} plan={plan} cases={detail.cases} onChanged={onChanged} onStatus={(next) => changeStatus(plan.id, next)} />
           ))}
         </ul>
       )}
@@ -845,7 +852,7 @@ function PlansSection({
           <Field label="Goal">
             <textarea value={goal} onChange={(event) => setGoal(event.target.value)} rows={3} required />
           </Field>
-          <NarrativeDraftButton target="plan_goal" facts={goal} onApply={setGoal} disabled={busy} />
+          <NarrativeDraftButton target="plan_goal" facts={goal} cases={detail.cases} onApply={setGoal} disabled={busy} />
           <DateInput label="Target date" value={targetDate} onValueChange={setTargetDate} />
           {error ? <Banner tone="error">{error}</Banner> : null}
           <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save goal'}</button>
@@ -899,7 +906,7 @@ function SessionsSection({
       ) : (
         <ul className="entries">
           {detail.sessions.map((session) => (
-            <SessionEntry key={session.id} session={session} onChanged={onChanged} />
+            <SessionEntry key={session.id} session={session} cases={detail.cases} onChanged={onChanged} />
           ))}
         </ul>
       )}
@@ -917,7 +924,7 @@ function SessionsSection({
           <Field label="Notes">
             <textarea value={notes} onChange={(event) => setNotes(event.target.value)} rows={4} required />
           </Field>
-          <NarrativeDraftButton target="session_notes" facts={notes} onApply={setNotes} disabled={busy} />
+          <NarrativeDraftButton target="session_notes" facts={notes} cases={detail.cases} onApply={setNotes} disabled={busy} />
           {error ? <Banner tone="error">{error}</Banner> : null}
           <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save session'}</button>
         </form>
@@ -1050,7 +1057,7 @@ function DocumentsSection({
         {documents.looseSlips.map((document) => <DocumentEntry key={document.id} document={document} onChanged={onChanged} />)}
       </DocumentGroup>
       <DocumentGroup title="Waivers" empty={documents.consentForms.length + documents.looseWaivers.length === 0}
-        emptyText="Saved waivers will appear here.">
+        emptyText="Attached waivers will appear here.">
         {documents.consentForms.map(({ form, attachment }) => (
           <WaiverEntry key={form.id} waiver={form} attachment={attachment} onChanged={onChanged} />
         ))}
@@ -1273,7 +1280,9 @@ function CaseEntry({
           <Field label="Narrative">
             <textarea value={narrative} onChange={(event) => setNarrative(event.target.value)} rows={4} required />
           </Field>
-          <NarrativeDraftButton target="narrative" facts={narrative.trim() || additionalNotes} violations={violations} onApply={setNarrative} disabled={busy} />
+          <NarrativeDraftButton target="narrative" facts={narrative}
+            caseContext={combineDraftFacts(narrative.trim() || item.narrative, additionalNotes)}
+            violations={violations} onApply={setNarrative} disabled={busy} />
           <div className="split">
             <Field label="Perpetrator">
               <input value={perpetrator} onChange={(event) => setPerpetrator(event.target.value)} />
@@ -1294,22 +1303,8 @@ function CaseEntry({
           {sanctions.includes('parent_conference') ? (
             <Banner tone="warn">This record appears in Alerts until the parent conference notice is acknowledged.</Banner>
           ) : null}
-          <div className="split">
-            <Field label="Remarks status">
-              <select
-                value={sanctions.length === 0 ? 'pending' : sanctionProgress}
-                disabled={sanctions.length === 0}
-                onChange={(event) => setSanctionProgress(event.target.value as SanctionProgress)}
-              >
-                {SANCTION_PROGRESS_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>{option.label}</option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Remarks">
-              <textarea value={sanctionRemarks} onChange={(event) => setSanctionRemarks(event.target.value)} rows={3} />
-            </Field>
-          </div>
+          <CaseRemarksFields hasSanctions={sanctions.length > 0} status={sanctionProgress} onStatusChange={setSanctionProgress}
+            remarks={sanctionRemarks} onRemarksChange={setSanctionRemarks} />
           <FilePicker
             label="Attach files (optional)"
             accept={ATTACHABLE_ACCEPT}
@@ -1390,10 +1385,12 @@ function StatusSelect({
 
 function PlanEntry({
   plan,
+  cases,
   onChanged,
   onStatus,
 }: {
   plan: ActionPlan
+  cases: CaseNote[]
   onChanged: () => Promise<void>
   onStatus: (next: PlanStatus) => Promise<void>
 }) {
@@ -1431,7 +1428,7 @@ function PlanEntry({
           <Field label="Goal">
             <textarea value={goal} onChange={(event) => setGoal(event.target.value)} rows={3} required />
           </Field>
-          <NarrativeDraftButton target="plan_goal" facts={goal} onApply={setGoal} disabled={busy} />
+          <NarrativeDraftButton target="plan_goal" facts={goal} cases={cases} onApply={setGoal} disabled={busy} />
           <StatusSelect value={plan.status} disabled={!editable || busy} onChange={(next) => void onStatus(next)} />
           <DateInput label="Target date" value={targetDate} onValueChange={setTargetDate} />
           {error ? <Banner tone="error">{error}</Banner> : null}
@@ -1466,7 +1463,7 @@ function PlanEntry({
   )
 }
 
-function SessionEntry({ session, onChanged }: { session: SessionLog; onChanged: () => Promise<void> }) {
+function SessionEntry({ session, cases, onChanged }: { session: SessionLog; cases: CaseNote[]; onChanged: () => Promise<void> }) {
   const { studentId = '' } = useParams()
   const { editing, openEditor, closeEditor, editorProps } = useInlineEditor()
   const [sessionDate, setSessionDate] = useState(session.session_date)
@@ -1509,7 +1506,7 @@ function SessionEntry({ session, onChanged }: { session: SessionLog; onChanged: 
           <Field label="Notes">
             <textarea value={notes} onChange={(event) => setNotes(event.target.value)} rows={4} required />
           </Field>
-          <NarrativeDraftButton target="session_notes" facts={notes} onApply={setNotes} disabled={busy} />
+          <NarrativeDraftButton target="session_notes" facts={notes} cases={cases} onApply={setNotes} disabled={busy} />
           {error ? <Banner tone="error">{error}</Banner> : null}
           <div className="form-actions">
             <button type="button" className="btn btn-ghost" onClick={closeEditor} disabled={busy}>Cancel</button>

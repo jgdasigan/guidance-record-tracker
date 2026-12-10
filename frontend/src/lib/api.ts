@@ -38,9 +38,15 @@ export function analyzeGia(input: GiaAnalysisInput, signal?: AbortSignal): Promi
 
 export type NarrativeTarget = 'narrative' | 'what_happened' | 'how_happened' | 'people_present' | 'plan_goal' | 'session_notes'
 
-export function draftGuidanceNarrative(target: NarrativeTarget, notes: string, violations: ViolationType[], signal: AbortSignal): Promise<{ text: string }> {
+export type NarrativeDraftMode = 'generate' | 'rephrase'
+type NarrativeDraftInput = { target: NarrativeTarget; notes: string } & (
+  | { mode: 'generate'; caseContext?: string; violations: ViolationType[] }
+  | { mode: 'rephrase' }
+)
+
+export function draftGuidanceNarrative(input: NarrativeDraftInput, signal: AbortSignal): Promise<{ text: string }> {
   return withRecordsVersionMessage(
-    recordsRequest('draftGuidanceNarrative', { input: { target, notes, violations } }, signal),
+    recordsRequest('draftGuidanceNarrative', { input }, signal),
     'generate AI drafts',
   )
 }

@@ -135,6 +135,35 @@ class ApiTests(unittest.TestCase):
         self.assertIn("one or two concrete, non-punitive steps", instructions)
         self.assertEqual(facts, {"field": "narrative", "reviewed_facts": notes, "case_categories": ["other"]})
 
+    def test_generate_accepts_case_context_or_categories_without_typed_notes(self):
+        context = "Staff documented a disagreement over assigning group tasks."
+        sample = {"mode": "generate", "target": "plan_goal", "notes": " ", "violations": []}
+        with patch("guidance_ai.complete", return_value={"text": "Draft text."}) as complete:
+            self.request("draftGuidanceNarrative", input=sample, expected=400)
+            self.request("draftGuidanceNarrative", input={**sample, "caseContext": "Email student@example.test."}, expected=400)
+            self.request("draftGuidanceNarrative", input={**sample, "mode": "unknown", "caseContext": context}, expected=400)
+            complete.assert_not_called()
+            self.request("draftGuidanceNarrative", input={**sample, "caseContext": context})
+            self.assertEqual(complete.call_args.args[1], {
+                "field": "plan_goal", "reviewed_facts": "", "reviewed_case_context": context, "case_categories": [],
+            })
+            self.request("draftGuidanceNarrative", input={**sample, "violations": ["other"]})
+            self.assertEqual(complete.call_args.args[1], {
+                "field": "plan_goal", "reviewed_facts": "", "case_categories": ["other"],
+            })
+
+    def test_rephrase_uses_only_typed_text_and_preserves_questions(self):
+        notes = "Conference planned; what are the resolutions?"
+        sample = {"mode": "rephrase", "target": "narrative", "notes": notes,
+                  "caseContext": "Unrelated case details.", "violations": ["other"]}
+        with patch("guidance_ai.complete", return_value={"text": "A conference is planned. What resolutions could be considered?"}) as complete:
+            self.request("draftGuidanceNarrative", input={**sample, "notes": ""}, expected=400)
+            self.request("draftGuidanceNarrative", input=sample)
+        complete.assert_called_once()
+        instructions, facts = complete.call_args.args
+        self.assertIn("Do not answer the questions, generate recommendations, or add facts", instructions)
+        self.assertEqual(facts, {"text": notes})
+
     def test_action_plan_and_session_drafts_use_target_specific_instructions(self):
         examples = (
             (
