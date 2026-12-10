@@ -260,7 +260,9 @@ export function FileViewer({
               <button type="button" className="btn btn-primary" onClick={() => window.print()}>
                 Print
               </button>
-            ) : null}
+            ) : (
+              <a className="btn btn-primary" href={url} download={name} rel="noreferrer">Download</a>
+            )}
             <button type="button" className="btn btn-ghost" onClick={onClose}>Close</button>
           </div>
         </div>
@@ -301,13 +303,12 @@ export function SavedFiles({
   const [urls, setUrls] = useState<Record<string, string>>({})
   const [viewer, setViewer] = useState<{ url: string; name: string; path: string } | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const paths = files.map((file) => file.storage_path).join('\n')
+  const imagePaths = files.map((file) => file.storage_path).filter(isImagePath).join('\n')
 
   useEffect(() => {
-    const list = paths ? paths.split('\n') : []
-    if (list.length === 0) return
+    if (!imagePaths) return
     let cancel = false
-    void signedDocumentUrls(list)
+    void signedDocumentUrls(imagePaths.split('\n'))
       .then((next) => {
         if (!cancel) setUrls(next)
       })
@@ -317,7 +318,19 @@ export function SavedFiles({
     return () => {
       cancel = true
     }
-  }, [paths])
+  }, [imagePaths])
+
+  async function openFile(file: { title: string; storage_path: string }) {
+    setError(null)
+    try {
+      const path = file.storage_path
+      const signed = await signedDocumentUrls([path])
+      if (!signed[path]) throw new Error('Could not open that file.')
+      setViewer({ url: signed[path], name: file.title, path })
+    } catch (caught) {
+      setError(messageFrom(caught))
+    }
+  }
 
   if (files.length === 0) return null
 
@@ -330,11 +343,7 @@ export function SavedFiles({
             name={file.title}
             createdAt={file.created_at}
             previewUrl={isImagePath(file.storage_path) ? urls[file.storage_path] ?? null : null}
-            onOpen={() => {
-              const next = urls[file.storage_path]
-              if (!next) return
-              setViewer({ url: next, name: file.title, path: file.storage_path })
-            }}
+            onOpen={() => void openFile(file)}
             onRemove={onRemove ? () => onRemove(file.id, file.storage_path).catch((caught) => setError(messageFrom(caught))) : undefined}
           />
         ))}

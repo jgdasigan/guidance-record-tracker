@@ -4,11 +4,11 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
 import { fetchAlerts, fetchCaseMarks, fetchSchool, fetchStudents } from '../lib/api.ts'
-import { supabase } from '../lib/supabase.ts'
 import type { AlertRow, CaseMark, SchoolSettings, Student } from '../lib/types.ts'
 
 const DEFAULT_SCHOOL: SchoolSettings = {
@@ -36,25 +36,26 @@ export function OfficeProvider({ children }: { children: ReactNode }) {
   const [school, setSchool] = useState<SchoolSettings>(DEFAULT_SCHOOL)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const inFlight = useRef<Promise<void> | null>(null)
+  const lastRefresh = useRef(0)
 
-  const refresh = useCallback(async () => {
-    try {
-      const [nextStudents, nextCaseMarks, nextAlerts, nextSchool] = await Promise.all([
-        fetchStudents(),
-        fetchCaseMarks(),
-        fetchAlerts(),
-        fetchSchool(),
-      ])
-      setStudents(nextStudents)
-      setCaseMarks(nextCaseMarks)
-      setAlerts(nextAlerts)
-      if (nextSchool) setSchool(nextSchool)
-      setError(null)
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not load records.')
-    } finally {
-      setLoading(false)
-    }
+  const refresh = useCallback(() => {
+    if (inFlight.current) return inFlight.current
+    inFlight.current = Promise.all([fetchStudents(), fetchCaseMarks(), fetchAlerts(), fetchSchool()])
+      .then(([nextStudents, nextCaseMarks, nextAlerts, nextSchool]) => {
+        setStudents(nextStudents)
+        setCaseMarks(nextCaseMarks)
+        setAlerts(nextAlerts)
+        if (nextSchool) setSchool(nextSchool)
+        setError(null)
+        lastRefresh.current = Date.now()
+      })
+      .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : 'Could not load records.'))
+      .finally(() => {
+        inFlight.current = null
+        setLoading(false)
+      })
+    return inFlight.current
   }, [])
 
   useEffect(() => {
@@ -62,29 +63,11 @@ export function OfficeProvider({ children }: { children: ReactNode }) {
   }, [refresh])
 
   useEffect(() => {
-    if (!supabase) return
-    // A dropped socket should not hide a parent conference alert, so focus reloads too.
-    const client = supabase
     const onFocus = () => {
-      void refresh()
+      if (Date.now() - lastRefresh.current >= 60_000) void refresh()
     }
     window.addEventListener('focus', onFocus)
-    const channel = client
-      .channel('guidance-office')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'alerts' }, () => {
-        void refresh()
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'students' }, () => {
-        void refresh()
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'case_history' }, () => {
-        void refresh()
-      })
-      .subscribe()
-    return () => {
-      window.removeEventListener('focus', onFocus)
-      void client.removeChannel(channel)
-    }
+    return () => window.removeEventListener('focus', onFocus)
   }, [refresh])
 
   const value = useMemo<OfficeValue>(() => ({

@@ -8,12 +8,10 @@ import { downloadName, messageFrom, requiredText, todayInputValue } from '../lib
 import { useOffice } from '../office/OfficeContext.tsx'
 import { renderGoodMoral } from '../pdf/goodMoral.tsx'
 
-const SCHOOL_NAME = 'Napindan Integrated School'
-
 export function GoodMoralPage() {
   const { studentId = '' } = useParams()
   const { profile } = useAuth()
-  const { students, loading } = useOffice()
+  const { students, school, loading } = useOffice()
   const student = students.find((item) => item.id === studentId) ?? null
   const [schoolYear, setSchoolYear] = useState(currentSchoolYear())
   const [issuedOn, setIssuedOn] = useState(todayInputValue())
@@ -58,7 +56,7 @@ export function GoodMoralPage() {
       const issueDate = new Date(`${issuedOn}T00:00:00`)
       if (Number.isNaN(issueDate.getTime())) throw new Error('Choose a valid issue date.')
       const next = await renderGoodMoral({
-        schoolName: SCHOOL_NAME,
+        schoolName: school.school_name,
         studentName: student!.full_name,
         studentSex: student!.sex,
         schoolYear: requiredText(schoolYear, 'School year'),
@@ -99,7 +97,7 @@ export function GoodMoralPage() {
           <dt>Student</dt>
           <dd>{student.full_name}</dd>
           <dt>School</dt>
-          <dd>{SCHOOL_NAME}</dd>
+          <dd>{school.school_name}</dd>
           <dt>Status</dt>
           <dd>Cleared</dd>
         </dl>

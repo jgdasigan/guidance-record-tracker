@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useAuth } from '../auth/AuthContext.tsx'
 import { Banner, PageHeader } from '../components/ui.tsx'
 import { acknowledgeAlert } from '../lib/api.ts'
 import { formatTimestamp, messageFrom } from '../lib/format.ts'
@@ -32,17 +31,15 @@ export function AlertsPage() {
 }
 
 export function AlertList({ alerts }: { alerts: AlertRow[] }) {
-  const { profile } = useAuth()
   const { refresh } = useOffice()
   const [error, setError] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
 
-  async function acknowledge(alertId: string) {
-    if (!profile) return
-    setBusyId(alertId)
+  async function acknowledge(alert: AlertRow) {
+    setBusyId(alert.id)
     setError(null)
     try {
-      await acknowledgeAlert(alertId, profile.id)
+      await acknowledgeAlert(alert.student_id, alert.id)
       await refresh()
     } catch (caught) {
       setError(messageFrom(caught))
@@ -72,7 +69,7 @@ export function AlertList({ alerts }: { alerts: AlertRow[] }) {
                 type="button"
                 className="btn btn-primary"
                 disabled={busyId === alert.id}
-                onClick={() => void acknowledge(alert.id)}
+                onClick={() => void acknowledge(alert)}
               >
                 {busyId === alert.id ? 'Saving…' : 'Acknowledge'}
               </button>

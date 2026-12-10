@@ -8,11 +8,10 @@ export function SetupScreen() {
     <div className="gate">
       <section className="gate-card">
         <p className="eyebrow">Guidance Records</p>
-        <h1>Connect this build to Supabase</h1>
+        <h1>Connect this build to AWS</h1>
         <p>
-          Copy <code>frontend/.env.example</code> to <code>frontend/.env</code>,
-          set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code>,
-          then run <code>npm run build</code> in the frontend folder and refresh.
+          Set <code>VITE_API_URL</code>, <code>VITE_COGNITO_USER_POOL_ID</code>, and{' '}
+          <code>VITE_COGNITO_USER_POOL_CLIENT_ID</code> from your AWS stack outputs and rebuild.
         </p>
       </section>
     </div>
@@ -20,9 +19,10 @@ export function SetupScreen() {
 }
 
 export function SignIn() {
-  const { signIn } = useAuth()
+  const { signIn, setNewPassword, error: sessionError } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [newPasswordRequired, setNewPasswordRequired] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -31,7 +31,12 @@ export function SignIn() {
     setBusy(true)
     setError(null)
     try {
-      await signIn(email, password)
+      if (newPasswordRequired) {
+        await setNewPassword(password)
+      } else if (await signIn(email, password)) {
+        setPassword('')
+        setNewPasswordRequired(true)
+      }
     } catch (caught) {
       setError(messageFrom(caught))
     } finally {
@@ -43,31 +48,47 @@ export function SignIn() {
     <div className="gate">
       <section className="gate-card">
         <p className="eyebrow">Guidance Records</p>
-        <h1>Sign in</h1>
-        {/* <p>Counselors and administrators only. Student notes stay on this side of the login.</p> */}
+        <h1>{newPasswordRequired ? 'Set your password' : 'Staff sign-in'}</h1>
+        <p className="lede">
+          {newPasswordRequired
+            ? 'Replace the temporary password from your invitation.'
+            : 'Sign in with the email your school administrator invited.'}
+        </p>
         <form onSubmit={(event) => void onSubmit(event)}>
-          <Field label="Email">
+          {!newPasswordRequired ? (
+            <Field label="Email">
+              <input
+                type="email"
+                autoComplete="username"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                required
+              />
+            </Field>
+          ) : null}
+          <Field label={newPasswordRequired ? 'New password' : 'Password'}>
             <input
-              type="email"
-              autoComplete="username"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              required
-            />
-          </Field>
-          <Field label="Password">
-            <input
+              key={String(newPasswordRequired)}
               type="password"
-              autoComplete="current-password"
+              autoComplete={newPasswordRequired ? 'new-password' : 'current-password'}
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               required
             />
           </Field>
-          {error ? <Banner tone="error">{error}</Banner> : null}
+          {error || sessionError ? <Banner tone="error">{error ?? sessionError}</Banner> : null}
           <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? 'Signing in…' : 'Sign in'}
+            {busy ? 'Please wait…' : newPasswordRequired ? 'Set password' : 'Sign in'}
           </button>
+          {newPasswordRequired ? (
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => {
+              setNewPasswordRequired(false)
+              setPassword('')
+              setError(null)
+            }}>
+              Back to sign-in
+            </button>
+          ) : null}
         </form>
       </section>
     </div>

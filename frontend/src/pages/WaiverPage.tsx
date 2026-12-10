@@ -79,14 +79,13 @@ export function WaiverPage() {
   async function rememberWaiver(documentId: string | null): Promise<void> {
     const payload = { guardianName: guardianName.trim(), purpose: purpose.trim() }
     if (waiverId) {
-      await updateWaiver(waiverId, { ...payload, documentId: documentId ?? undefined })
+      await updateWaiver(studentId, waiverId, { ...payload, documentId: documentId ?? undefined })
       return
     }
     const id = await insertWaiver({
       studentId: student!.id,
       ...payload,
       documentId,
-      createdBy: profile!.id,
     })
     setWaiverId(id)
   }
@@ -102,12 +101,10 @@ export function WaiverPage() {
           studentId: student!.id,
           file: blob,
           extension: 'pdf',
-          folder: 'waivers',
           docType: 'waiver',
           title: `Waiver - ${student!.full_name}`,
           description: purpose.trim(),
           caseHistoryId: null,
-          createdBy: profile!.id,
         })
         await rememberWaiver(documentId)
         setAttached(true)

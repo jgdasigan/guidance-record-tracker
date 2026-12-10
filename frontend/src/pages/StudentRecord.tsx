@@ -185,14 +185,13 @@ export function StudentRecord() {
           <CasesSection
             studentId={student.id}
             detail={detail}
-            userId={profile.id}
             onChanged={async () => {
               await Promise.all([loadDetail(), refresh()])
             }}
           />
-          <PlansSection studentId={student.id} detail={detail} userId={profile.id} onChanged={loadDetail} />
-          <SessionsSection studentId={student.id} detail={detail} userId={profile.id} onChanged={loadDetail} />
-          <DocumentsSection student={student} detail={detail} userId={profile.id} onChanged={loadDetail} />
+          <PlansSection studentId={student.id} detail={detail} onChanged={loadDetail} />
+          <SessionsSection studentId={student.id} detail={detail} onChanged={loadDetail} />
+          <DocumentsSection student={student} detail={detail} onChanged={loadDetail} />
         </>
       ) : (
         <p className="muted">Loading the record…</p>
@@ -532,12 +531,10 @@ function InfoSection({
 function CasesSection({
   studentId,
   detail,
-  userId,
   onChanged,
 }: {
   studentId: string
   detail: StudentDetail
-  userId: string
   onChanged: () => Promise<void>
 }) {
   const [title, setTitle] = useState('')
@@ -574,19 +571,16 @@ function CasesSection({
         sanctionRemarks: optionalText(sanctionRemarks),
         sanctionProgress: sanctions.length === 0 ? 'pending' : sanctionProgress,
         occurredOn: occurredOn || null,
-        recordedBy: userId,
       })
       for (const file of files) {
         await uploadStudentFile({
           studentId,
           file,
           extension: fileExtension(file.name),
-          folder: 'case-files',
           docType: 'case_file',
           title: files.length === 1 ? caseTitle : `${caseTitle} — ${file.name}`,
           description: caseNarrative,
           caseHistoryId: caseId,
-          createdBy: userId,
         })
       }
       setTitle('')
@@ -618,7 +612,6 @@ function CasesSection({
               key={item.id}
               item={item}
               studentId={studentId}
-              userId={userId}
               documents={detail.documents.filter((document) => document.case_history_id === item.id)}
               onChanged={onChanged}
             />
@@ -771,12 +764,10 @@ function ChoiceGrid<T extends string>({
 function PlansSection({
   studentId,
   detail,
-  userId,
   onChanged,
 }: {
   studentId: string
   detail: StudentDetail
-  userId: string
   onChanged: () => Promise<void>
 }) {
   const [goal, setGoal] = useState('')
@@ -793,7 +784,6 @@ function PlansSection({
         studentId,
         goal: requiredText(goal, 'Goal'),
         targetDate: targetDate || null,
-        createdBy: userId,
       })
       setGoal('')
       setTargetDate('')
@@ -808,7 +798,7 @@ function PlansSection({
   async function changeStatus(planId: string, next: PlanStatus) {
     setError(null)
     try {
-      await updatePlanStatus(planId, next)
+      await updatePlanStatus(studentId, planId, next)
       await onChanged()
     } catch (caught) {
       setError(messageFrom(caught))
@@ -845,12 +835,10 @@ function PlansSection({
 function SessionsSection({
   studentId,
   detail,
-  userId,
   onChanged,
 }: {
   studentId: string
   detail: StudentDetail
-  userId: string
   onChanged: () => Promise<void>
 }) {
   const [sessionDate, setSessionDate] = useState(todayInputValue())
@@ -869,7 +857,6 @@ function SessionsSection({
         sessionDate,
         sessionType,
         notes: requiredText(notes, 'Notes'),
-        counselorId: userId,
       })
       setNotes('')
       setSessionDate(todayInputValue())
@@ -918,12 +905,10 @@ function SessionsSection({
 function DocumentsSection({
   student,
   detail,
-  userId,
   onChanged,
 }: {
   student: Student
   detail: StudentDetail
-  userId: string
   onChanged: () => Promise<void>
 }) {
   const [docType, setDocType] = useState<DocumentType>('other')
@@ -948,12 +933,10 @@ function DocumentsSection({
           studentId: student.id,
           file,
           extension: fileExtension(file.name),
-          folder: 'uploads',
           docType,
           title: files.length === 1 ? label : `${label} — ${file.name}`,
           description: description.trim() || null,
           caseHistoryId: null,
-          createdBy: userId,
         })
       }
       setTitle('')
@@ -1094,13 +1077,11 @@ function EntryTools({
 function CaseEntry({
   item,
   studentId,
-  userId,
   documents,
   onChanged,
 }: {
   item: CaseNote
   studentId: string
-  userId: string
   documents: GuidanceDocument[]
   onChanged: () => Promise<void>
 }) {
@@ -1143,7 +1124,7 @@ function CaseEntry({
       const caseTitle = requiredText(title, 'Title')
       if (violations.length === 0) throw new Error('Select at least one case violation.')
       const caseNarrative = requiredText(narrative, 'Narrative')
-      await updateCase(item.id, {
+      await updateCase(studentId, item.id, {
         title: caseTitle,
         violations,
         sanctions,
@@ -1160,12 +1141,10 @@ function CaseEntry({
           studentId,
           file,
           extension: fileExtension(file.name),
-          folder: 'case-files',
           docType: 'case_file',
           title: files.length === 1 ? caseTitle : `${caseTitle} — ${file.name}`,
           description: caseNarrative,
           caseHistoryId: item.id,
-          createdBy: userId,
         })
       }
       setEditing(false)
@@ -1264,7 +1243,7 @@ function CaseEntry({
               alwaysEditable
               onEdit={beginEdit}
               onDelete={async () => {
-                await deleteCase(item.id)
+                await deleteCase(studentId, item.id)
                 await onChanged()
               }}
             />
@@ -1273,8 +1252,8 @@ function CaseEntry({
           <CaseFields item={item} />
           <SavedFiles
             files={documents}
-            onRemove={async (id, storagePath) => {
-              await deleteStudentFile(id, storagePath)
+            onRemove={async (id) => {
+              await deleteStudentFile(studentId, id)
               await onChanged()
             }}
           />
@@ -1318,6 +1297,7 @@ function PlanEntry({
   onChanged: () => Promise<void>
   onStatus: (next: PlanStatus) => Promise<void>
 }) {
+  const { studentId = '' } = useParams()
   const editable = useEditWindow(plan.created_at)
   const [editing, setEditing] = useState(false)
   const [goal, setGoal] = useState(plan.goal)
@@ -1330,7 +1310,7 @@ function PlanEntry({
     setBusy(true)
     setError(null)
     try {
-      await updatePlan(plan.id, {
+      await updatePlan(studentId, plan.id, {
         goal: requiredText(goal, 'Goal'),
         status: plan.status,
         targetDate: targetDate || null,
@@ -1374,7 +1354,7 @@ function PlanEntry({
                 setEditing(true)
               }}
               onDelete={async () => {
-                await deletePlan(plan.id)
+                await deletePlan(studentId, plan.id)
                 await onChanged()
               }}
             />
@@ -1388,6 +1368,7 @@ function PlanEntry({
 }
 
 function SessionEntry({ session, onChanged }: { session: SessionLog; onChanged: () => Promise<void> }) {
+  const { studentId = '' } = useParams()
   const [editing, setEditing] = useState(false)
   const [sessionDate, setSessionDate] = useState(session.session_date)
   const [sessionType, setSessionType] = useState<SessionType>(session.session_type)
@@ -1400,7 +1381,7 @@ function SessionEntry({ session, onChanged }: { session: SessionLog; onChanged: 
     setBusy(true)
     setError(null)
     try {
-      await updateSession(session.id, {
+      await updateSession(studentId, session.id, {
         sessionDate,
         sessionType,
         notes: requiredText(notes, 'Notes'),
@@ -1451,7 +1432,7 @@ function SessionEntry({ session, onChanged }: { session: SessionLog; onChanged: 
                 setEditing(true)
               }}
               onDelete={async () => {
-                await deleteSession(session.id)
+                await deleteSession(studentId, session.id)
                 await onChanged()
               }}
             />
@@ -1465,6 +1446,7 @@ function SessionEntry({ session, onChanged }: { session: SessionLog; onChanged: 
 }
 
 function DocumentEntry({ document, onChanged }: { document: GuidanceDocument; onChanged: () => Promise<void> }) {
+  const { studentId = '' } = useParams()
   const [editing, setEditing] = useState(false)
   const [title, setTitle] = useState(document.title)
   const [docType, setDocType] = useState<DocumentType>(document.doc_type)
@@ -1477,7 +1459,7 @@ function DocumentEntry({ document, onChanged }: { document: GuidanceDocument; on
     setBusy(true)
     setError(null)
     try {
-      await updateDocument(document.id, {
+      await updateDocument(studentId, document.id, {
         title: requiredText(title, 'Title'),
         docType,
         description: description.trim() || null,
@@ -1495,8 +1477,8 @@ function DocumentEntry({ document, onChanged }: { document: GuidanceDocument; on
     <li className="file-row">
       <SavedFiles
         files={[document]}
-        onRemove={async (id, storagePath) => {
-          await deleteStudentFile(id, storagePath)
+        onRemove={async (id) => {
+          await deleteStudentFile(studentId, id)
           await onChanged()
         }}
       />
@@ -1532,7 +1514,7 @@ function DocumentEntry({ document, onChanged }: { document: GuidanceDocument; on
                   setEditing(true)
                 }}
                 onDelete={async () => {
-                  await deleteStudentFile(document.id, document.storage_path)
+                  await deleteStudentFile(studentId, document.id)
                   await onChanged()
                 }}
               />
@@ -1547,6 +1529,7 @@ function DocumentEntry({ document, onChanged }: { document: GuidanceDocument; on
 }
 
 function CallSlipEntry({ slip, onChanged }: { slip: CallSlip; onChanged: () => Promise<void> }) {
+  const { studentId = '' } = useParams()
   const [editing, setEditing] = useState(false)
   const [scheduledLocal, setScheduledLocal] = useState(dateTimeLocalValue(slip.scheduled_at))
   const [guardianName, setGuardianName] = useState(slip.guardian_name)
@@ -1561,7 +1544,7 @@ function CallSlipEntry({ slip, onChanged }: { slip: CallSlip; onChanged: () => P
     try {
       const when = new Date(scheduledLocal)
       if (Number.isNaN(when.getTime())) throw new Error('Choose a date and time.')
-      await updateCallSlip(slip.id, {
+      await updateCallSlip(studentId, slip.id, {
         scheduledAt: when.toISOString(),
         guardianName: requiredText(guardianName, 'Guardian'),
         reason: requiredText(reason, 'Reason'),
@@ -1610,7 +1593,7 @@ function CallSlipEntry({ slip, onChanged }: { slip: CallSlip; onChanged: () => P
                   setEditing(true)
                 }}
                 onDelete={async () => {
-                  await deleteCallSlip(slip.id)
+                  await deleteCallSlip(studentId, slip.id)
                   await onChanged()
                 }}
               />
@@ -1625,6 +1608,7 @@ function CallSlipEntry({ slip, onChanged }: { slip: CallSlip; onChanged: () => P
 }
 
 function WaiverEntry({ waiver, onChanged }: { waiver: WaiverRecord; onChanged: () => Promise<void> }) {
+  const { studentId = '' } = useParams()
   const [editing, setEditing] = useState(false)
   const [guardianName, setGuardianName] = useState(waiver.guardian_name)
   const [purpose, setPurpose] = useState(waiver.purpose)
@@ -1636,7 +1620,7 @@ function WaiverEntry({ waiver, onChanged }: { waiver: WaiverRecord; onChanged: (
     setBusy(true)
     setError(null)
     try {
-      await updateWaiver(waiver.id, {
+      await updateWaiver(studentId, waiver.id, {
         guardianName: requiredText(guardianName, 'Guardian'),
         purpose: requiredText(purpose, 'Purpose'),
       })
@@ -1680,7 +1664,7 @@ function WaiverEntry({ waiver, onChanged }: { waiver: WaiverRecord; onChanged: (
                   setEditing(true)
                 }}
                 onDelete={async () => {
-                  await deleteWaiver(waiver.id)
+                  await deleteWaiver(studentId, waiver.id)
                   await onChanged()
                 }}
               />

@@ -1,0 +1,265 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Guidance records API and private data services
+
+Parameters:
+  FrontendOrigin:
+    Type: String
+    Description: Exact HTTPS origin for the hosted frontend, with no path or trailing slash.
+    AllowedPattern: '^https://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'
+    ConstraintDescription: Use an HTTPS hostname such as https://main.example.amplifyapp.com.
+  EnableLocalDevelopment:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['false', 'true']
+    Description: Also allow http://localhost:5173 for this development stack.
+  EnableApiIngress:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['false', 'true']
+    Description: Disable the default API endpoint without deleting the data services.
+
+Conditions:
+  LocalDevelopmentEnabled: !Equals [!Ref EnableLocalDevelopment, 'true']
+  ApiIngressEnabled: !Equals [!Ref EnableApiIngress, 'true']
+
+Resources:
+  StaffUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolTier: LITE
+      UsernameAttributes: [email]
+      UsernameConfiguration:
+        CaseSensitive: false
+      AutoVerifiedAttributes: [email]
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+      EmailConfiguration:
+        EmailSendingAccount: COGNITO_DEFAULT
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+
+  StaffUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref StaffUserPool
+      GenerateSecret: false
+      SupportedIdentityProviders: [COGNITO]
+      ExplicitAuthFlows: [ALLOW_USER_SRP_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+      PreventUserExistenceErrors: ENABLED
+      EnableTokenRevocation: true
+      AccessTokenValidity: 15
+      IdTokenValidity: 15
+      RefreshTokenValidity: 1
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+        RefreshToken: days
+
+  AdminGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: admin
+      UserPoolId: !Ref StaffUserPool
+
+  CounselorGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: counselor
+      UserPoolId: !Ref StaffUserPool
+
+  RecordsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PROVISIONED
+      TableClass: STANDARD
+      ProvisionedThroughput:
+        ReadCapacityUnits: 12
+        WriteCapacityUnits: 12
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+
+  DocumentBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins:
+              - !Ref FrontendOrigin
+              - !If [LocalDevelopmentEnabled, 'http://localhost:5173', !Ref 'AWS::NoValue']
+            AllowedMethods: [POST, GET, HEAD]
+            AllowedHeaders: [Content-Type, Range]
+            ExposedHeaders: [Accept-Ranges, Content-Range, ETag]
+            MaxAge: 300
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireStagedUploads
+            Status: Enabled
+            Prefix: staging/
+            ExpirationInDays: 1
+
+  DocumentBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Bucket: !Ref DocumentBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: RequireHttps
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !GetAtt DocumentBucket.Arn
+              - !Sub '${DocumentBucket.Arn}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
+  RecordsLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}/records'
+      RetentionInDays: 14
+
+  RecordsRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: RecordsOperations
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt RecordsLogGroup.Arn
+              - Effect: Allow
+                Action:
+                  - dynamodb:Query
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:DeleteItem
+                  - dynamodb:ConditionCheckItem
+                Resource: !GetAtt RecordsTable.Arn
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource:
+                  - !Sub '${DocumentBucket.Arn}/documents/*'
+                  - !Sub '${DocumentBucket.Arn}/staging/*'
+
+  RecordsApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: '$default'
+      DisableExecuteApiEndpoint: !If [ApiIngressEnabled, false, true]
+      DefaultRouteSettings:
+        ThrottlingRateLimit: 5
+        ThrottlingBurstLimit: 10
+      DefinitionBody:
+        openapi: 3.0.1
+        info:
+          title: Guidance Records API
+          version: '1.0'
+        paths: {}
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref FrontendOrigin
+          - !If [LocalDevelopmentEnabled, 'http://localhost:5173', !Ref 'AWS::NoValue']
+        AllowMethods: [POST]
+        AllowHeaders: [Authorization, Content-Type]
+        MaxAge: 300
+      Auth:
+        DefaultAuthorizer: StaffJwt
+        Authorizers:
+          StaffJwt:
+            IdentitySource: '$request.header.Authorization'
+            JwtConfiguration:
+              issuer: !Sub 'https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${StaffUserPool}'
+              audience: [!Ref StaffUserPoolClient]
+            # Native Cognito sign-in grants this scope to access tokens, not ID tokens.
+            AuthorizationScopes: [aws.cognito.signin.user.admin]
+
+  RecordsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: app/
+      Handler: handler.lambda_handler
+      Runtime: python3.13
+      Architectures: [arm64]
+      MemorySize: 256
+      Timeout: 15
+      ReservedConcurrentExecutions: 4
+      Role: !GetAtt RecordsRole.Arn
+      LoggingConfig:
+        LogGroup: !Ref RecordsLogGroup
+        LogFormat: JSON
+        ApplicationLogLevel: ERROR
+        SystemLogLevel: WARN
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref RecordsTable
+          BUCKET_NAME: !Ref DocumentBucket
+          MAX_DOCUMENT_BYTES: '10485760'
+      Events:
+        Records:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref RecordsApi
+            Path: /records
+            Method: POST
+            PayloadFormatVersion: '2.0'
+
+Outputs:
+  ApiUrl:
+    Description: Base URL of the HTTP API, without /records.
+    Value: !Sub 'https://${RecordsApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}'
+  UserPoolId:
+    Value: !Ref StaffUserPool
+  UserPoolClientId:
+    Value: !Ref StaffUserPoolClient
+  TableName:
+    Value: !Ref RecordsTable
+  BucketName:
+    Value: !Ref DocumentBucket
+  Region:
+    Value: !Ref AWS::Region

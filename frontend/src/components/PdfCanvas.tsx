@@ -1,12 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist'
-import workerSource from 'pdfjs-dist/build/pdf.worker.min.mjs?raw'
-
-if (!GlobalWorkerOptions.workerSrc) {
-  GlobalWorkerOptions.workerSrc = URL.createObjectURL(
-    new Blob([workerSource], { type: 'text/javascript' }),
-  )
-}
+import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 
 export function PdfCanvas({ source }: { source: Blob | string }) {
   const pagesRef = useRef<HTMLDivElement>(null)
@@ -19,7 +12,6 @@ export function PdfCanvas({ source }: { source: Blob | string }) {
 
     let cancelled = false
     let cancelRender: (() => void) | null = null
-    let destroyDocument: (() => void) | null = null
     let destroyLoading: (() => void) | null = null
     pages.replaceChildren()
     setFailed(false)
@@ -27,6 +19,9 @@ export function PdfCanvas({ source }: { source: Blob | string }) {
 
     void (async () => {
       try {
+        const { getDocument, GlobalWorkerOptions } = await import('pdfjs-dist')
+        GlobalWorkerOptions.workerSrc = workerUrl
+        if (cancelled) return
         const request = typeof source === 'string'
           ? { url: source }
           : { data: new Uint8Array(await source.arrayBuffer()) }
@@ -34,13 +29,9 @@ export function PdfCanvas({ source }: { source: Blob | string }) {
 
         const loadingTask = getDocument(request)
         destroyLoading = () => {
-          void loadingTask.destroy()
+          void loadingTask.destroy().catch(() => undefined)
         }
         const pdf = await loadingTask.promise
-        destroyLoading = null
-        destroyDocument = () => {
-          void pdf.destroy()
-        }
 
         for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
           if (cancelled) return
@@ -59,17 +50,16 @@ export function PdfCanvas({ source }: { source: Blob | string }) {
         }
 
         if (!cancelled) setMessage('')
-      } catch (caught) {
+      } catch {
         if (cancelled) return
         setFailed(true)
-        setMessage(caught instanceof Error ? caught.message : 'Could not show this PDF.')
+        setMessage('Could not show this PDF. Close the preview and open it again to retry.')
       }
     })()
 
     return () => {
       cancelled = true
       cancelRender?.()
-      destroyDocument?.()
       destroyLoading?.()
       pages.replaceChildren()
     }

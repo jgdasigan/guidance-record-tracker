@@ -88,7 +88,7 @@ export function CallSlipPage() {
       reason: reason.trim(),
     }
     if (slipId) {
-      await updateCallSlip(slipId, {
+      await updateCallSlip(studentId, slipId, {
         ...payload,
         documentId: documentId ?? undefined,
       })
@@ -98,7 +98,6 @@ export function CallSlipPage() {
       studentId: student!.id,
       ...payload,
       documentId,
-      createdBy: profile!.id,
     })
     setSlipId(id)
   }
@@ -114,12 +113,10 @@ export function CallSlipPage() {
           studentId: student!.id,
           file: blob,
           extension: 'pdf',
-          folder: 'call-slips',
           docType: 'call_slip',
           title: `Call slip - ${student!.full_name}`,
           description: `${formatSchedule(new Date(scheduledLocal))}. ${reason.trim()}`,
           caseHistoryId: null,
-          createdBy: profile!.id,
         })
         await rememberSlip(documentId)
         setAttached(true)

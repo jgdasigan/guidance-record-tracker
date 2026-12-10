@@ -2,6 +2,18 @@
 
 School counselors use this app to keep a private record for each student: who they are, what has happened, what sanctions were decided, what the counselor and student are working toward, and what was said in each session. A status shows whether the record is under assessment, for counseling, cleared, or for recommendation.
 
+## Run and deploy
+
+The React/Vite app in `frontend/` is hosted on Amplify. The separate SAM stack in `backend/` runs the API on Lambda behind API Gateway, with staff authentication in Cognito, student records in DynamoDB, and attachments in a private S3 bucket. PDF generation and Excel import/export run in the browser.
+
+1. Follow the [AWS deployment guide](docs/aws-deployment.md) to create the backend, set up Amplify, and provision your first staff account.
+2. To develop locally, enable the stack's localhost CORS option on a development stack and copy `frontend/.env.example` to `frontend/.env`. Fill in the three values from the stack outputs. Do not copy AWS credentials into a Vite environment variable.
+3. In `frontend/`, run `npm ci` and `npm run dev`. Run `npm run lint` and `npm run build` to verify the frontend. From the repository root, install `backend/requirements-dev.txt` in a Python virtual environment and run `python -m unittest discover -s backend/tests -v` to test the API without an AWS account.
+
+Choose **Amplify Basic** if it is available for your hosting setup. It can stop serving at its allowances without charging for Amplify, but it does not cover API Gateway, Cognito, Lambda, DynamoDB, S3, or CloudWatch. AWS Budgets alerts and this stack's limits reduce exposure; they do not enforce a $0 cap on a paid AWS account. See the [cost controls and pause instructions](docs/aws-deployment.md).
+
+If you already use Supabase, follow the [migration guide](docs/aws-migration.md) before switching staff over. The SQL in `supabase/` is retained for existing installations and export, not for new deployments. The older PDF/HTML deployment plan in `docs/` is historical.
+
 ## Records and statuses
 
 Each student profile has four sections:
@@ -33,9 +45,9 @@ Common violations and sanctions are selected from checklists. One incident can i
 ## Access and privacy
 
 - **Counselor** — search students, open records, write cases, plans, sessions, and forms, change status, upload and print documents.
-- **Admin** — same access, plus the ability to invite other staff.
+- **Admin** — same access, plus the ability to delete student records.
 
-There is no student or parent login. Parents receive a printed or downloaded call slip. A person can only sign in after a staff account has been set up for their email; anyone else has no access. Public sign-up stays off.
+There is no student or parent login. Parents receive a printed or downloaded call slip. An authorized AWS operator provisions staff accounts in Cognito and adds each user to the `admin` or `counselor` group. Public sign-up stays off.
 
 ## Forms and the call slip
 
@@ -62,7 +74,5 @@ The waiver follows the same last step: preview, PDF, then print and/or attach.
 - **Reporting overview** — student counts, status shares, and violation-tag percentages by school year, grade, gender, and section.
 - **Year-end student list** — an Excel workbook grouped into grade-level sheets with student name, case, and year-end disposition.
 - **Student record** — the four sections, the status control, documents, and **Create form**.
-- **Call slip and waiver** — the flow above, opened from that student so the record is already chosen.
+- **Call slip, waiver, and good moral certificate** — opened from the student so the record is already chosen.
 - **Alerts** — parent-conference cases only, with acknowledge.
-
-For an existing Supabase project, run `supabase/combined-case-records.sql` once before deploying this version.

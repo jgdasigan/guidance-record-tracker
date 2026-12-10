@@ -1,3 +1,5 @@
+import { confirmSignIn, signIn as cognitoSignIn, signOut as cognitoSignOut, type SignInOutput } from 'aws-amplify/auth'
+import { Hub } from 'aws-amplify/utils'
 import {
   createContext,
   useContext,
@@ -6,15 +8,18 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { fetchProfile } from '../lib/api.ts'
-import { supabase, supabaseConfigured } from '../lib/supabase.ts'
+import { clearPendingStudentImports, fetchProfile } from '../lib/api.ts'
+import { awsConfigured, getAccessToken } from '../lib/aws.ts'
+import { messageFrom } from '../lib/format.ts'
 import type { Profile } from '../lib/types.ts'
 
 interface AuthValue {
   configured: boolean
   loading: boolean
   profile: Profile | null
-  signIn: (email: string, password: string) => Promise<void>
+  error: string | null
+  signIn: (email: string, password: string) => Promise<boolean>
+  setNewPassword: (password: string) => Promise<void>
   signOut: () => Promise<void>
 }
 
@@ -22,71 +27,84 @@ const AuthContext = createContext<AuthValue | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null)
-  const [loading, setLoading] = useState(supabaseConfigured)
+  const [loading, setLoading] = useState(awsConfigured)
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!supabase) return
+    if (!awsConfigured) return
     let active = true
 
-    void supabase.auth.getSession().then(async ({ data }) => {
-      if (!active) return
-      try {
-        if (data.session) {
-          setProfile(await fetchProfile(data.session.user.id))
-        }
-      } finally {
+    void getAccessToken()
+      .then((token) => active && token ? fetchProfile() : null)
+      .then((next) => {
+        if (active) setProfile(next)
+      })
+      .catch((caught: unknown) => {
+        if (active) setError(messageFrom(caught))
+      })
+      .finally(() => {
         if (active) setLoading(false)
-      }
-    })
+      })
 
-    // Awaiting inside this callback deadlocks the Supabase auth lock, so the
-    // profile load is deferred until the callback has returned.
-    const { data: subscription } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!session) {
+    const unsubscribe = Hub.listen('auth', ({ payload }) => {
+      if (payload.event === 'signedOut' || payload.event === 'tokenRefresh_failure') {
+        clearPendingStudentImports()
         setProfile(null)
-        return
       }
-      window.setTimeout(() => {
-        void fetchProfile(session.user.id).then((next) => {
-          if (active) setProfile(next)
-        })
-      }, 0)
     })
 
     return () => {
       active = false
-      subscription.subscription.unsubscribe()
+      unsubscribe()
     }
   }, [])
 
   const value = useMemo<AuthValue>(() => ({
-    configured: supabaseConfigured,
+    configured: awsConfigured,
     loading,
     profile,
+    error,
     async signIn(email: string, password: string) {
-      if (!supabase) throw new Error('Supabase is not configured in this build.')
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password,
-      })
-      if (error) throw new Error(error.message)
-      const next = await fetchProfile(data.user.id)
-      if (!next) {
-        await supabase.auth.signOut()
-        throw new Error(
-          'This email is not on the staff list. An administrator has to invite it before you can open records.',
-        )
-      }
-      setProfile(next)
+      setError(null)
+      if (!awsConfigured) throw new Error('AWS is not configured in this build.')
+      // Cognito may already have a session if the records service was temporarily unavailable.
+      if (await getAccessToken().catch(() => null)) await cognitoSignOut()
+      const result = await cognitoSignIn({ username: email.trim(), password })
+      if (result.nextStep.signInStep === 'CONFIRM_SIGN_IN_WITH_NEW_PASSWORD_REQUIRED') return true
+      setProfile(await loadSignedInProfile(result))
+      return false
+    },
+    async setNewPassword(password: string) {
+      setError(null)
+      const result = await confirmSignIn({ challengeResponse: password })
+      setProfile(await loadSignedInProfile(result))
     },
     async signOut() {
-      if (!supabase) return
-      await supabase.auth.signOut()
-      setProfile(null)
+      setError(null)
+      clearPendingStudentImports()
+      try {
+        await cognitoSignOut()
+      } finally {
+        setProfile(null)
+      }
     },
-  }), [loading, profile])
+  }), [error, loading, profile])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+}
+
+async function loadSignedInProfile(result: SignInOutput): Promise<Profile> {
+  if (!result.isSignedIn) {
+    throw new Error('This account requires another sign-in step. Contact your AWS administrator.')
+  }
+  try {
+    const profile = await fetchProfile()
+    if (!profile) throw new Error('This account does not have staff access.')
+    return profile
+  } catch (caught) {
+    await cognitoSignOut().catch(() => undefined)
+    throw caught
+  }
 }
 
 export function useAuth(): AuthValue {

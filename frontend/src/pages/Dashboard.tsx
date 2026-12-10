@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext.tsx'
 import { Banner, Field, PageHeader, StatusPill } from '../components/ui.tsx'
 import { createStudent, createStudents, deleteStudent } from '../lib/api.ts'
@@ -21,10 +21,13 @@ import type { GuidanceStatus, Student, StudentSex, ViolationType } from '../lib/
 import { AlertList } from './AlertsPage.tsx'
 
 const DELETE_CONFIRMATION = 'confirm'
+const PAGE_SIZE = 8
 
 export function Dashboard() {
   const { profile } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
+  const search = useRef<HTMLInputElement>(null)
   const { students, caseMarks, loading, error, refresh, openAlerts } = useOffice()
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<GuidanceStatus | 'all'>('all')
@@ -34,6 +37,7 @@ export function Dashboard() {
   const [adding, setAdding] = useState(false)
   const [importing, setImporting] = useState(false)
   const [deleting, setDeleting] = useState<Student | null>(null)
+  const [rosterPage, setRosterPage] = useState(0)
   const isAdmin = profile?.role === 'admin'
 
   const grades = useMemo(
@@ -61,6 +65,10 @@ export function Dashboard() {
     if (section !== 'all' && !sections.includes(section)) setSection('all')
   }, [section, sections])
 
+  useEffect(() => {
+    if (location.state?.focusSearch) search.current?.focus()
+  }, [location.key, location.state])
+
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase()
     return students
@@ -81,11 +89,19 @@ export function Dashboard() {
       })
   }, [grade, matchingCaseStudents, query, section, status, students])
 
+  useEffect(() => setRosterPage(0), [grade, query, section, status, violation])
+
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
+  const currentPage = Math.min(rosterPage, pageCount - 1)
+  const first = currentPage * PAGE_SIZE
+  const visible = filtered.slice(first, first + PAGE_SIZE)
+  const cleared = students.filter((student) => student.status === 'cleared').length
+
   return (
     <div className="page">
       <PageHeader
         title="Students"
-        lede="Search by name or section, or narrow by status, grade, section, and case violation."
+        lede="Find a student, review their guidance status, or add records to the school roster."
         actions={
           <>
             <button type="button" className="btn btn-ghost" onClick={() => void refresh()}>
@@ -101,15 +117,26 @@ export function Dashboard() {
         }
       />
       {error ? <Banner tone="error">{error}</Banner> : null}
+      <div className="roster-summary" aria-label="Roster summary">
+        <SummaryCard label="Total students" value={students.length} detail="School roster" loading={loading} />
+        <SummaryCard label="Open guidance records" value={students.length - cleared} detail="Not yet cleared" loading={loading} />
+        <SummaryCard label="Cleared students" value={cleared} detail="Current status" loading={loading} />
+      </div>
       {openAlerts.length > 0 ? (
         <section className="panel panel-alert">
           <h2>Needs attention</h2>
           <AlertList alerts={openAlerts} />
         </section>
       ) : null}
-      <div className="filters">
+      <section className="panel roster-panel" aria-labelledby="student-roster-heading">
+        <div className="section-head roster-title">
+          <h2 id="student-roster-heading">Student roster</h2>
+          <span className="muted">{loading ? 'Loading roster…' : `${filtered.length} ${filtered.length === 1 ? 'record' : 'records'}`}</span>
+        </div>
+        <div className="filters">
         <Field label="Search">
           <input
+            ref={search}
             type="search"
             value={query}
             placeholder="Name or section"
@@ -164,36 +191,42 @@ export function Dashboard() {
         </p>
       ) : null}
       {filtered.length > 0 ? (
-        <div className={`roster${isAdmin ? ' roster-admin' : ''}`}>
-          <div className="roster-head" aria-hidden="true">
-            <span>Student</span>
-            <span>Grade</span>
-            <span>Section</span>
-            <span>Sex</span>
-            <span>Age</span>
-            <span>Status</span>
-            {isAdmin ? <span>Delete</span> : null}
+        <div className={`roster${isAdmin ? ' roster-admin' : ''}`} role="table" aria-labelledby="student-roster-heading">
+          <div className="roster-head" role="row">
+            <span role="columnheader">Student</span>
+            <span role="columnheader">Grade</span>
+            <span role="columnheader">Section</span>
+            <span role="columnheader">Sex</span>
+            <span role="columnheader">Age</span>
+            <span role="columnheader">Status</span>
+            {isAdmin ? <span role="columnheader">Actions</span> : null}
           </div>
-          {filtered.map((student) => (
+          {visible.map((student) => (
             <div
               key={student.id}
               className="roster-row"
+              role="row"
               onClick={() => navigate(`/students/${student.id}`)}
             >
-              <Link
-                className="roster-name"
-                to={`/students/${student.id}`}
-                onClick={(event) => event.stopPropagation()}
-              >
-                {student.full_name}
-              </Link>
-              <span>{student.grade_level}</span>
-              <span>{student.section}</span>
-              <span>{student.sex ? sexLabel(student.sex) : '—'}</span>
-              <span>{student.age ?? '—'}</span>
-              <StatusPill status={student.status} />
+              <span role="cell">
+                <Link
+                  className="roster-name"
+                  to={`/students/${student.id}`}
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <span className="student-avatar" aria-hidden="true">
+                    {student.full_name.trim().split(/\s+/).slice(0, 2).map((part) => part.at(0)?.toUpperCase()).join('')}
+                  </span>
+                  <span>{student.full_name}</span>
+                </Link>
+              </span>
+              <span role="cell" data-label="Grade">{student.grade_level}</span>
+              <span role="cell" data-label="Section">{student.section}</span>
+              <span role="cell" data-label="Sex">{student.sex ? sexLabel(student.sex) : '—'}</span>
+              <span role="cell" data-label="Age">{student.age ?? '—'}</span>
+              <span role="cell" className="roster-status"><StatusPill status={student.status} /></span>
               {isAdmin ? (
-                <button
+                <span role="cell"><button
                   type="button"
                   className="btn btn-danger roster-delete"
                   onClick={(event) => {
@@ -202,12 +235,29 @@ export function Dashboard() {
                   }}
                 >
                   Delete
-                </button>
+                </button></span>
               ) : null}
             </div>
           ))}
         </div>
       ) : null}
+        {filtered.length > 0 ? (
+          <footer className="roster-pagination">
+            <span className="muted" aria-live="polite">
+              Showing {first + 1}–{Math.min(first + PAGE_SIZE, filtered.length)} of {filtered.length}
+            </span>
+            <div className="row-actions">
+              <button type="button" className="btn btn-ghost btn-small" disabled={currentPage === 0} onClick={() => setRosterPage(currentPage - 1)}>
+                ← Previous
+              </button>
+              <span className="muted">{currentPage + 1} / {pageCount}</span>
+              <button type="button" className="btn btn-ghost btn-small" disabled={currentPage >= pageCount - 1} onClick={() => setRosterPage(currentPage + 1)}>
+                Next →
+              </button>
+            </div>
+          </footer>
+        ) : null}
+      </section>
       {adding ? (
         <AddStudentDialog
           onClose={() => setAdding(false)}
@@ -238,6 +288,16 @@ export function Dashboard() {
         />
       ) : null}
     </div>
+  )
+}
+
+function SummaryCard({ label, value, detail, loading }: { label: string; value: number; detail: string; loading: boolean }) {
+  return (
+    <article className="summary-card">
+      <h2>{label}</h2>
+      <strong>{loading ? '—' : value.toLocaleString()}</strong>
+      <span>{detail}</span>
+    </article>
   )
 }
 

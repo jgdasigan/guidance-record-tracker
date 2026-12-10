@@ -1,329 +1,161 @@
+import { recordsRequest } from './aws.ts'
 import { assertUploadSize } from './files.ts'
-import { requireSupabase } from './supabase.ts'
 import type {
   AlertRow,
-  CallSlip,
   CaseMark,
-  CaseNote,
   DocumentType,
-  GuidanceDocument,
   GuidanceStatus,
-  LinkedFile,
   PlanStatus,
   Profile,
   SanctionProgress,
   SanctionType,
   SchoolSettings,
-  SessionLog,
   SessionType,
-  StaffRole,
-  StatusEvent,
   Student,
   StudentDetail,
   StudentInput,
   ViolationType,
-  WaiverRecord,
 } from './types.ts'
 
-interface NameRow {
-  full_name?: string
+interface Page<T> {
+  items: T[]
+  cursor?: string
 }
 
-function relatedName(value: NameRow | NameRow[] | null | undefined): string | null {
-  if (value == null) return null
-  const row = Array.isArray(value) ? value[0] : value
-  return row?.full_name ?? null
+async function fetchList<T>(action: 'fetchStudents' | 'fetchCaseMarks' | 'fetchAlerts'): Promise<T[]> {
+  const items: T[] = []
+  const seenCursors = new Set<string>()
+  let cursor: string | undefined
+  do {
+    const page: Page<T> = await recordsRequest(action, { cursor })
+    items.push(...page.items)
+    cursor = page.cursor
+    if (cursor) {
+      if (seenCursors.has(cursor)) throw new Error('Could not load all records. Try again.')
+      seenCursors.add(cursor)
+    }
+  } while (cursor)
+  return items
 }
 
-function relatedFile(value: LinkedFile | LinkedFile[] | null | undefined): LinkedFile | null {
-  if (value == null) return null
-  const row = Array.isArray(value) ? value[0] : value
-  if (!row?.storage_path) return null
-  return { storage_path: row.storage_path, title: row.title }
+export function fetchProfile(): Promise<Profile | null> {
+  return recordsRequest('fetchProfile')
 }
 
-function asProfile(row: { id: string; full_name: string; role: string } | null): Profile | null {
-  if (!row) return null
-  if (row.role !== 'admin' && row.role !== 'counselor') return null
-  return { id: row.id, full_name: row.full_name, role: row.role as StaffRole }
+export function fetchSchool(): Promise<SchoolSettings | null> {
+  return recordsRequest('fetchSchool')
 }
 
-export async function fetchProfile(userId: string): Promise<Profile | null> {
-  const { data, error } = await requireSupabase()
-    .from('profiles')
-    .select('id, full_name, role')
-    .eq('id', userId)
-    .maybeSingle()
-  if (error) throw new Error(error.message)
-  return asProfile(data)
-}
-
-export async function fetchSchool(): Promise<SchoolSettings | null> {
-  const { data, error } = await requireSupabase()
-    .from('school_settings')
-    .select('school_name, office_name')
-    .eq('id', true)
-    .maybeSingle()
-  if (error) throw new Error(error.message)
-  return data
-}
-
-export async function saveSchool(settings: SchoolSettings): Promise<void> {
-  const { error } = await requireSupabase()
-    .from('school_settings')
-    .update({
-      school_name: settings.school_name,
-      office_name: settings.office_name,
-    })
-    .eq('id', true)
-  if (error) throw new Error(error.message)
+export function saveSchool(settings: SchoolSettings): Promise<void> {
+  return recordsRequest('saveSchool', { settings })
 }
 
 export async function fetchStudents(): Promise<Student[]> {
-  const { data, error } = await requireSupabase()
-    .from('students')
-    .select(
-      'id, full_name, grade_level, section, sex, age, emergency_contact_name, emergency_contact_phone, emergency_contact_relationship, status, created_at, updated_at',
-    )
-    .order('full_name')
-  if (error) throw new Error(error.message)
-  return (data ?? []) as Student[]
+  const students = await fetchList<Student>('fetchStudents')
+  return students.sort((left, right) => left.full_name.localeCompare(right.full_name))
 }
 
-export async function fetchCaseMarks(): Promise<CaseMark[]> {
-  const { data, error } = await requireSupabase()
-    .from('case_history')
-    .select('id, student_id, title, violations, sanctions, sanction_progress, occurred_on, created_at')
-  if (error) throw new Error(error.message)
-  return (data ?? []) as CaseMark[]
+export function fetchCaseMarks(): Promise<CaseMark[]> {
+  return fetchList('fetchCaseMarks')
 }
 
 export async function fetchAlerts(): Promise<AlertRow[]> {
-  const { data, error } = await requireSupabase()
-    .from('alerts')
-    .select(
-      'id, student_id, message, created_at, acknowledged_at, student:students(full_name, grade_level, section)',
-    )
-    .order('created_at', { ascending: false })
-  if (error) throw new Error(error.message)
-  return ((data ?? []) as Array<{
-    id: string
-    student_id: string
-    message: string
-    created_at: string
-    acknowledged_at: string | null
-    student: { full_name: string; grade_level: string; section: string } | { full_name: string; grade_level: string; section: string }[] | null
-  }>).map((row) => {
-    const student = Array.isArray(row.student) ? row.student[0] : row.student
-    return {
-      id: row.id,
-      student_id: row.student_id,
-      message: row.message,
-      created_at: row.created_at,
-      acknowledged_at: row.acknowledged_at,
-      student_name: student?.full_name ?? 'Unknown student',
-      grade_level: student?.grade_level ?? '',
-      section: student?.section ?? '',
-    }
+  const alerts = await fetchList<AlertRow>('fetchAlerts')
+  return alerts.sort((left, right) => right.created_at.localeCompare(left.created_at))
+}
+
+export function acknowledgeAlert(studentId: string, alertId: string): Promise<void> {
+  return recordsRequest('acknowledgeAlert', { studentId, alertId })
+}
+
+export function createStudent(input: StudentInput, _createdBy: string): Promise<string> {
+  return recordsRequest('createStudent', { input, id: crypto.randomUUID() })
+}
+
+const STUDENT_BATCH_SIZE = 25
+const pendingStudentIds = new Map<string, string>()
+
+export function clearPendingStudentImports(): void {
+  pendingStudentIds.clear()
+}
+
+export async function createStudents(inputs: StudentInput[], _createdBy: string): Promise<void> {
+  const occurrences = new Map<string, number>()
+  const students = inputs.map((input) => {
+    // A roster preview may omit rows already committed when the user retries.
+    const fingerprint = JSON.stringify([
+      input.full_name, input.grade_level, input.section, input.sex, input.age,
+      input.emergency_contact_name, input.emergency_contact_phone, input.emergency_contact_relationship,
+    ])
+    const occurrence = (occurrences.get(fingerprint) ?? 0) + 1
+    occurrences.set(fingerprint, occurrence)
+    const key = `${occurrence}:${fingerprint}`
+    const id = pendingStudentIds.get(key) ?? crypto.randomUUID()
+    pendingStudentIds.set(key, id)
+    return { key, input, id }
   })
-}
 
-export async function acknowledgeAlert(alertId: string, userId: string): Promise<void> {
-  const { error } = await requireSupabase()
-    .from('alerts')
-    .update({
-      acknowledged_at: new Date().toISOString(),
-      acknowledged_by: userId,
+  for (let offset = 0; offset < students.length; offset += STUDENT_BATCH_SIZE) {
+    const batch = students.slice(offset, offset + STUDENT_BATCH_SIZE)
+    await recordsRequest('createStudents', {
+      students: batch.map(({ input, id }) => ({ input, id })),
     })
-    .eq('id', alertId)
-  if (error) throw new Error(error.message)
-}
-
-export async function createStudent(input: StudentInput, createdBy: string): Promise<string> {
-  const { data, error } = await requireSupabase()
-    .from('students')
-    .insert({ ...input, created_by: createdBy })
-    .select('id')
-    .single()
-  if (error) throw new Error(explainStudentWriteError(error.message))
-  return (data as { id: string }).id
-}
-
-export async function createStudents(inputs: StudentInput[], createdBy: string): Promise<void> {
-  if (inputs.length === 0) return
-  const { error } = await requireSupabase()
-    .from('students')
-    .insert(inputs.map((input) => ({ ...input, created_by: createdBy })))
-  if (error) throw new Error(explainStudentWriteError(error.message))
+  }
+  for (const { key, id } of students) {
+    if (pendingStudentIds.get(key) === id) pendingStudentIds.delete(key)
+  }
 }
 
 export async function deleteStudent(studentId: string): Promise<void> {
-  const db = requireSupabase()
-  const files = await db.from('documents').select('storage_path').eq('student_id', studentId)
-  if (files.error) throw new Error(files.error.message)
-  const paths = ((files.data ?? []) as Array<{ storage_path: string }>)
-    .map((row) => row.storage_path)
-    .filter((path) => path)
-  if (paths.length > 0) {
-    const removed = await db.storage.from('guidance-documents').remove(paths)
-    if (removed.error) throw new Error(removed.error.message)
+  const maxSteps = 25
+  for (let step = 0; step < maxSteps; step += 1) {
+    const { done } = await recordsRequest<{ done: boolean }>('deleteStudent', { studentId })
+    if (done) return
   }
-  const deleted = await db.from('students').delete().eq('id', studentId).select('id')
-  if (deleted.error) throw new Error(deleted.error.message)
-  if (!deleted.data || deleted.data.length === 0) {
-    throw new Error('Only an administrator can delete a student.')
-  }
+  throw new Error('Student deletion is still in progress. Try deleting this student again to continue.')
 }
 
-export async function updateStudent(studentId: string, input: StudentInput): Promise<void> {
-  const { error } = await requireSupabase().from('students').update(input).eq('id', studentId)
-  if (error) throw new Error(explainStudentWriteError(error.message))
+export function updateStudent(studentId: string, input: StudentInput): Promise<void> {
+  return recordsRequest('updateStudent', { studentId, input })
 }
 
-function explainStudentWriteError(message: string): string {
-  if (/null value in column "(age|emergency_contact_name|emergency_contact_phone)"/i.test(message)) {
-    return 'Age and emergency contact are still required in the database. Run supabase/optional-roster-fields.sql once in the Supabase SQL editor, then try again.'
-  }
-  if (/sex/i.test(message) && /schema cache|does not exist|column/i.test(message)) {
-    return 'Sex is not on the students table yet. Run supabase/optional-roster-fields.sql once in the Supabase SQL editor, then try again.'
-  }
-  return message
-}
-
-export async function updateStudentStatus(
-  studentId: string,
-  status: GuidanceStatus,
-  description: string,
-): Promise<void> {
-  const { error } = await requireSupabase()
-    .from('students')
-    .update({ status, status_note: description })
-    .eq('id', studentId)
-  if (error) throw new Error(explainStatusWriteError(error.message))
-}
-
-function explainStatusWriteError(message: string): string {
-  if (/status_note|description/i.test(message) && /schema cache|does not exist|column/i.test(message)) {
-    return 'Status notes are not in the database yet. Run supabase/status-note.sql once in the Supabase SQL editor, then try again.'
-  }
-  return message
+export function updateStudentStatus(studentId: string, status: GuidanceStatus, description: string): Promise<void> {
+  return recordsRequest('updateStudentStatus', { studentId, status, description })
 }
 
 export async function fetchStudentDetail(studentId: string): Promise<StudentDetail> {
-  const db = requireSupabase()
-  const [cases, plans, sessions, documents, events, callSlips, waivers] = await Promise.all([
-    db
-      .from('case_history')
-      .select('id, title, violations, sanctions, narrative, perpetrator, victim, additional_notes, sanction_remarks, sanction_progress, occurred_on, created_at, updated_at')
-      .eq('student_id', studentId)
-      .order('created_at', { ascending: false }),
-    db
-      .from('action_plans')
-      .select('id, goal, status, target_date, created_at')
-      .eq('student_id', studentId)
-      .order('created_at', { ascending: false }),
-    db
-      .from('session_logs')
-      .select('id, session_date, session_type, notes, created_at, counselor:profiles(full_name)')
-      .eq('student_id', studentId)
-      .order('session_date', { ascending: false }),
-    db
-      .from('documents')
-      .select('id, case_history_id, doc_type, title, description, storage_path, created_at')
-      .eq('student_id', studentId)
-      .order('created_at', { ascending: false }),
-    db
-      .from('status_events')
-      .select('id, from_status, to_status, description, created_at, actor:profiles(full_name)')
-      .eq('student_id', studentId)
-      .order('created_at', { ascending: false }),
-    db
-      .from('call_slips')
-      .select('id, scheduled_at, guardian_name, reason, document_id, created_at, document:documents(storage_path, title)')
-      .eq('student_id', studentId)
-      .order('scheduled_at', { ascending: false }),
-    db
-      .from('waivers')
-      .select('id, guardian_name, purpose, document_id, created_at, document:documents(storage_path, title)')
-      .eq('student_id', studentId)
-      .order('created_at', { ascending: false }),
-  ])
+  type Cursors = Partial<Record<keyof StudentDetail, string>>
+  type DetailPage = StudentDetail & { cursors?: Cursors }
+  const pages: DetailPage[] = []
+  let cursors: Cursors | undefined
+  do {
+    const page: DetailPage = await recordsRequest('fetchStudentDetail', { studentId, cursors })
+    pages.push(page)
+    if (JSON.stringify(page.cursors) === JSON.stringify(cursors) && Object.keys(cursors ?? {}).length) {
+      throw new Error('Could not load the complete student history. Try again.')
+    }
+    cursors = page.cursors
+  } while (cursors && Object.keys(cursors).length)
 
-  for (const result of [cases, plans, sessions, documents, events, callSlips, waivers]) {
-    if (result.error) throw new Error(explainCaseWriteError(result.error.message))
+  function recent<Item extends { created_at: string }>(
+    rows: (page: StudentDetail) => Item[],
+    timestamp = (item: Item) => item.created_at,
+  ): Item[] {
+    return pages.flatMap(rows).sort((left, right) => Date.parse(timestamp(right)) - Date.parse(timestamp(left)))
   }
 
   return {
-    cases: (cases.data ?? []) as CaseNote[],
-    plans: (plans.data ?? []) as StudentDetail['plans'],
-    sessions: ((sessions.data ?? []) as Array<{
-      id: string
-      session_date: string
-      session_type: SessionType
-      notes: string
-      created_at: string
-      counselor: NameRow | NameRow[] | null
-    }>).map((row) => ({
-      id: row.id,
-      session_date: row.session_date,
-      session_type: row.session_type,
-      notes: row.notes,
-      created_at: row.created_at,
-      counselor_name: relatedName(row.counselor),
-    })) satisfies SessionLog[],
-    documents: (documents.data ?? []) as GuidanceDocument[],
-    events: ((events.data ?? []) as Array<{
-      id: string
-      from_status: GuidanceStatus | null
-      to_status: GuidanceStatus
-      description: string | null
-      created_at: string
-      actor: NameRow | NameRow[] | null
-    }>).map((row) => ({
-      id: row.id,
-      from_status: row.from_status,
-      to_status: row.to_status,
-      description: row.description,
-      created_at: row.created_at,
-      actor_name: relatedName(row.actor),
-    })) satisfies StatusEvent[],
-    callSlips: ((callSlips.data ?? []) as Array<{
-      id: string
-      scheduled_at: string
-      guardian_name: string
-      reason: string
-      document_id: string | null
-      created_at: string
-      document: LinkedFile | LinkedFile[] | null
-    }>).map((row) => ({
-      id: row.id,
-      scheduled_at: row.scheduled_at,
-      guardian_name: row.guardian_name,
-      reason: row.reason,
-      document_id: row.document_id,
-      created_at: row.created_at,
-      document: relatedFile(row.document),
-    })) satisfies CallSlip[],
-    waivers: ((waivers.data ?? []) as Array<{
-      id: string
-      guardian_name: string
-      purpose: string
-      document_id: string | null
-      created_at: string
-      document: LinkedFile | LinkedFile[] | null
-    }>).map((row) => ({
-      id: row.id,
-      guardian_name: row.guardian_name,
-      purpose: row.purpose,
-      document_id: row.document_id,
-      created_at: row.created_at,
-      document: relatedFile(row.document),
-    })) satisfies WaiverRecord[],
+    cases: recent((page) => page.cases),
+    plans: recent((page) => page.plans),
+    sessions: recent((page) => page.sessions, (item) => item.session_date),
+    events: recent((page) => page.events),
+    documents: recent((page) => page.documents),
+    callSlips: recent((page) => page.callSlips, (item) => item.scheduled_at),
+    waivers: recent((page) => page.waivers),
   }
 }
 
-export async function createCase(input: {
-  studentId: string
+interface CaseInput {
   title: string
   violations: ViolationType[]
   sanctions: SanctionType[]
@@ -334,324 +166,165 @@ export async function createCase(input: {
   sanctionRemarks: string | null
   sanctionProgress: SanctionProgress
   occurredOn: string | null
-  recordedBy: string
-}): Promise<string> {
-  const { data, error } = await requireSupabase()
-    .from('case_history')
-    .insert({
-      student_id: input.studentId,
-      recorded_by: input.recordedBy,
-      ...caseRow(input),
-    })
-    .select('id')
-    .single()
-  if (error) throw new Error(explainCaseWriteError(error.message))
-  return (data as { id: string }).id
 }
 
-function explainCaseWriteError(message: string): string {
-  const windowMessage = explainEditWindow(message)
-  if (windowMessage !== message) return windowMessage
-  if (/violations|sanctions|sanction_progress|updated_at|category/i.test(message)) {
-    return 'Combined case records are not in the database yet. Run supabase/combined-case-records.sql once in the Supabase SQL editor, then try again.'
-  }
-  return message
-}
-
-function explainEditWindow(message: string): string {
-  if (/within an hour/i.test(message)) {
-    return 'This can only be changed within an hour of when it was saved.'
-  }
-  return message
-}
-
-function caseRow(input: {
-  title: string
-  violations: ViolationType[]
-  sanctions: SanctionType[]
-  narrative: string
-  perpetrator: string | null
-  victim: string | null
-  additionalNotes: string | null
-  sanctionRemarks: string | null
-  sanctionProgress: SanctionProgress
-  occurredOn: string | null
-}) {
-  return {
-    title: input.title,
-    violations: input.violations,
-    sanctions: input.sanctions,
-    narrative: input.narrative,
-    perpetrator: input.perpetrator,
-    victim: input.victim,
-    additional_notes: input.additionalNotes,
-    sanction_remarks: input.sanctionRemarks,
-    sanction_progress: input.sanctionProgress,
-    occurred_on: input.occurredOn,
-  }
-}
-
-export async function createPlan(input: {
-  studentId: string
+interface PlanInput {
   goal: string
   targetDate: string | null
-  createdBy: string
-}): Promise<void> {
-  const { error } = await requireSupabase().from('action_plans').insert({
-    student_id: input.studentId,
-    goal: input.goal,
-    target_date: input.targetDate,
-    created_by: input.createdBy,
-  })
-  if (error) throw new Error(error.message)
 }
 
-export async function updateCase(
-  caseId: string,
-  input: {
-    title: string
-    violations: ViolationType[]
-    sanctions: SanctionType[]
-    narrative: string
-    perpetrator: string | null
-    victim: string | null
-    additionalNotes: string | null
-    sanctionRemarks: string | null
-    sanctionProgress: SanctionProgress
-    occurredOn: string | null
-  },
-): Promise<void> {
-  const { error } = await requireSupabase().from('case_history').update(caseRow(input)).eq('id', caseId)
-  if (error) throw new Error(explainCaseWriteError(error.message))
-}
-
-export async function deleteCase(caseId: string): Promise<void> {
-  const { error } = await requireSupabase().from('case_history').delete().eq('id', caseId)
-  if (error) throw new Error(explainCaseWriteError(error.message))
-}
-
-export async function updatePlan(
-  planId: string,
-  input: { goal: string; status: PlanStatus; targetDate: string | null },
-): Promise<void> {
-  const { error } = await requireSupabase().from('action_plans').update({
-    goal: input.goal,
-    status: input.status,
-    target_date: input.targetDate,
-  }).eq('id', planId)
-  if (error) throw new Error(explainEditWindow(error.message))
-}
-
-export async function updatePlanStatus(planId: string, status: PlanStatus): Promise<void> {
-  const { error } = await requireSupabase().from('action_plans').update({ status }).eq('id', planId)
-  if (error) throw new Error(explainEditWindow(error.message))
-}
-
-export async function deletePlan(planId: string): Promise<void> {
-  const { error } = await requireSupabase().from('action_plans').delete().eq('id', planId)
-  if (error) throw new Error(explainEditWindow(error.message))
-}
-
-export async function updateSession(
-  sessionId: string,
-  input: { sessionDate: string; sessionType: SessionType; notes: string },
-): Promise<void> {
-  const { error } = await requireSupabase().from('session_logs').update({
-    session_date: input.sessionDate,
-    session_type: input.sessionType,
-    notes: input.notes,
-  }).eq('id', sessionId)
-  if (error) throw new Error(explainEditWindow(error.message))
-}
-
-export async function deleteSession(sessionId: string): Promise<void> {
-  const { error } = await requireSupabase().from('session_logs').delete().eq('id', sessionId)
-  if (error) throw new Error(explainEditWindow(error.message))
-}
-
-export async function updateDocument(
-  documentId: string,
-  input: { title: string; docType: DocumentType; description: string | null },
-): Promise<void> {
-  const { error } = await requireSupabase().from('documents').update({
-    title: input.title,
-    doc_type: input.docType,
-    description: input.description,
-  }).eq('id', documentId)
-  if (error) throw new Error(explainEditWindow(error.message))
-}
-
-export async function createSession(input: {
-  studentId: string
+interface SessionInput {
   sessionDate: string
   sessionType: SessionType
   notes: string
-  counselorId: string
-}): Promise<void> {
-  const { error } = await requireSupabase().from('session_logs').insert({
-    student_id: input.studentId,
-    session_date: input.sessionDate,
-    session_type: input.sessionType,
-    notes: input.notes,
-    counselor_id: input.counselorId,
-  })
-  if (error) throw new Error(error.message)
 }
 
-export async function uploadStudentFile(input: {
-  studentId: string
-  file: Blob
-  extension: string
-  folder: string
-  docType: DocumentType
+interface DocumentInput {
   title: string
+  docType: DocumentType
   description: string | null
-  caseHistoryId: string | null
-  createdBy: string
-}): Promise<string> {
-  if (input.file instanceof File) assertUploadSize(input.file)
-  const path = `${input.studentId}/${input.folder}/${crypto.randomUUID()}.${input.extension}`
-  const db = requireSupabase()
-  const uploaded = await db.storage.from('guidance-documents').upload(path, input.file, {
-    contentType: input.file.type || 'application/pdf',
-    upsert: false,
-  })
-  if (uploaded.error) throw new Error(uploaded.error.message)
+}
 
-  const inserted = await db
-    .from('documents')
-    .insert({
-      student_id: input.studentId,
-      case_history_id: input.caseHistoryId,
-      doc_type: input.docType,
-      title: input.title,
-      description: input.description,
-      storage_path: path,
-      created_by: input.createdBy,
+interface CallSlipInput {
+  scheduledAt: string
+  guardianName: string
+  reason: string
+}
+
+interface WaiverInput {
+  guardianName: string
+  purpose: string
+}
+
+export function createCase({ studentId, ...input }: CaseInput & { studentId: string }): Promise<string> {
+  return recordsRequest('createCase', { studentId, id: crypto.randomUUID(), input })
+}
+
+export function updateCase(studentId: string, caseId: string, input: CaseInput): Promise<void> {
+  return recordsRequest('updateCase', { studentId, caseId, input })
+}
+
+export function deleteCase(studentId: string, caseId: string): Promise<void> {
+  return recordsRequest('deleteCase', { studentId, caseId })
+}
+
+export function createPlan({ studentId, ...input }: PlanInput & { studentId: string }): Promise<void> {
+  return recordsRequest('createPlan', { studentId, id: crypto.randomUUID(), input })
+}
+
+export function updatePlan(studentId: string, planId: string, input: PlanInput & { status: PlanStatus }): Promise<void> {
+  return recordsRequest('updatePlan', { studentId, planId, input })
+}
+
+export function updatePlanStatus(studentId: string, planId: string, status: PlanStatus): Promise<void> {
+  return recordsRequest('updatePlanStatus', { studentId, planId, status })
+}
+
+export function deletePlan(studentId: string, planId: string): Promise<void> {
+  return recordsRequest('deletePlan', { studentId, planId })
+}
+
+export function createSession({ studentId, ...input }: SessionInput & { studentId: string }): Promise<void> {
+  return recordsRequest('createSession', { studentId, id: crypto.randomUUID(), input })
+}
+
+export function updateSession(studentId: string, sessionId: string, input: SessionInput): Promise<void> {
+  return recordsRequest('updateSession', { studentId, sessionId, input })
+}
+
+export function deleteSession(studentId: string, sessionId: string): Promise<void> {
+  return recordsRequest('deleteSession', { studentId, sessionId })
+}
+
+export function updateDocument(studentId: string, documentId: string, input: DocumentInput): Promise<void> {
+  return recordsRequest('updateDocument', { studentId, documentId, input })
+}
+
+export function deleteStudentFile(studentId: string, documentId: string): Promise<void> {
+  return recordsRequest('deleteStudentFile', { studentId, documentId })
+}
+
+export function insertCallSlip({
+  studentId, ...input
+}: CallSlipInput & { studentId: string; documentId: string | null }): Promise<string> {
+  return recordsRequest('insertCallSlip', { studentId, id: crypto.randomUUID(), input })
+}
+
+export function updateCallSlip(
+  studentId: string, slipId: string, input: CallSlipInput & { documentId?: string },
+): Promise<void> {
+  return recordsRequest('updateCallSlip', { studentId, slipId, input })
+}
+
+export function deleteCallSlip(studentId: string, slipId: string): Promise<void> {
+  return recordsRequest('deleteCallSlip', { studentId, slipId })
+}
+
+export function insertWaiver({
+  studentId, ...input
+}: WaiverInput & { studentId: string; documentId: string | null }): Promise<string> {
+  return recordsRequest('insertWaiver', { studentId, id: crypto.randomUUID(), input })
+}
+
+export function updateWaiver(
+  studentId: string, waiverId: string, input: WaiverInput & { documentId?: string },
+): Promise<void> {
+  return recordsRequest('updateWaiver', { studentId, waiverId, input })
+}
+
+export function deleteWaiver(studentId: string, waiverId: string): Promise<void> {
+  return recordsRequest('deleteWaiver', { studentId, waiverId })
+}
+
+interface PendingUpload {
+  id: string
+  staged: boolean
+}
+
+const pendingUploads = new WeakMap<Blob, Map<string, PendingUpload>>()
+
+export async function uploadStudentFile({
+  studentId, file, ...metadata
+}: DocumentInput & { studentId: string; file: Blob; extension: string; caseHistoryId: string | null }): Promise<string> {
+  const attachment = file instanceof File
+    ? file
+    : new File([file], `document.${metadata.extension}`, { type: file.type })
+  assertUploadSize(attachment)
+
+  const key = JSON.stringify([studentId, metadata])
+  const uploads = pendingUploads.get(file) ?? new Map<string, PendingUpload>()
+  pendingUploads.set(file, uploads)
+  const upload = uploads.get(key) ?? { id: crypto.randomUUID(), staged: false }
+  uploads.set(key, upload)
+  // A retry can finalize the same staged file if its first API response was lost.
+  if (!upload.staged) {
+    const { url, fields } = await recordsRequest<{ url: string; fields: Record<string, string> }>('beginUpload', {
+      studentId,
+      documentId: upload.id,
+      input: { ...metadata, size: attachment.size },
     })
-    .select('id')
-    .single()
-  if (inserted.error) {
-    await db.storage.from('guidance-documents').remove([path])
-    throw new Error(inserted.error.message)
+    const form = new FormData()
+    for (const [name, value] of Object.entries(fields)) form.append(name, value)
+    form.append('file', attachment)
+    const response = await fetch(url, { method: 'POST', body: form }).catch(() => null)
+    if (!response?.ok) throw new Error('Could not upload the attachment. Try again.')
+    upload.staged = true
   }
-  return (inserted.data as { id: string }).id
+
+  const documentId = await recordsRequest<string>('finishUpload', { studentId, documentId: upload.id })
+  uploads.delete(key)
+  return documentId
 }
 
 export async function signedDocumentUrls(paths: string[]): Promise<Record<string, string>> {
   const unique = [...new Set(paths)]
-  if (unique.length === 0) return {}
-  const { data, error } = await requireSupabase()
-    .storage
-    .from('guidance-documents')
-    .createSignedUrls(unique, 60 * 60)
-  if (error) throw new Error(error.message)
+  const maxPaths = 50
   const urls: Record<string, string> = {}
-  for (const [index, item] of (data ?? []).entries()) {
-    if (!item.signedUrl) continue
-    const key = item.path && unique.includes(item.path) ? item.path : unique[index]
-    if (key) urls[key] = item.signedUrl
+  for (let offset = 0; offset < unique.length; offset += maxPaths) {
+    const batch = await recordsRequest<Record<string, string>>('signedDocumentUrls', {
+      paths: unique.slice(offset, offset + maxPaths),
+    })
+    Object.assign(urls, batch)
   }
   return urls
-}
-
-export async function deleteStudentFile(documentId: string, storagePath: string): Promise<void> {
-  const db = requireSupabase()
-  const deleted = await db.from('documents').delete().eq('id', documentId)
-  if (deleted.error) throw new Error(explainEditWindow(deleted.error.message))
-  const removed = await db.storage.from('guidance-documents').remove([storagePath])
-  if (removed.error) throw new Error(removed.error.message)
-}
-
-export async function deleteCallSlip(slipId: string): Promise<void> {
-  const { error } = await requireSupabase().from('call_slips').delete().eq('id', slipId)
-  if (error) throw new Error(explainEditWindow(error.message))
-}
-
-export async function deleteWaiver(waiverId: string): Promise<void> {
-  const { error } = await requireSupabase().from('waivers').delete().eq('id', waiverId)
-  if (error) throw new Error(explainEditWindow(error.message))
-}
-
-export async function insertCallSlip(input: {
-  studentId: string
-  scheduledAt: string
-  guardianName: string
-  reason: string
-  documentId: string | null
-  createdBy: string
-}): Promise<string> {
-  const { data, error } = await requireSupabase()
-    .from('call_slips')
-    .insert({
-      student_id: input.studentId,
-      scheduled_at: input.scheduledAt,
-      guardian_name: input.guardianName,
-      reason: input.reason,
-      document_id: input.documentId,
-      created_by: input.createdBy,
-    })
-    .select('id')
-    .single()
-  if (error) throw new Error(error.message)
-  return (data as { id: string }).id
-}
-
-export async function updateCallSlip(
-  slipId: string,
-  input: {
-    scheduledAt: string
-    guardianName: string
-    reason: string
-    documentId?: string
-  },
-): Promise<void> {
-  const patch: {
-    scheduled_at: string
-    guardian_name: string
-    reason: string
-    document_id?: string
-  } = {
-    scheduled_at: input.scheduledAt,
-    guardian_name: input.guardianName,
-    reason: input.reason,
-  }
-  if (input.documentId) patch.document_id = input.documentId
-  const { error } = await requireSupabase().from('call_slips').update(patch).eq('id', slipId)
-  if (error) throw new Error(explainEditWindow(error.message))
-}
-
-export async function insertWaiver(input: {
-  studentId: string
-  guardianName: string
-  purpose: string
-  documentId: string | null
-  createdBy: string
-}): Promise<string> {
-  const { data, error } = await requireSupabase()
-    .from('waivers')
-    .insert({
-      student_id: input.studentId,
-      guardian_name: input.guardianName,
-      purpose: input.purpose,
-      document_id: input.documentId,
-      created_by: input.createdBy,
-    })
-    .select('id')
-    .single()
-  if (error) throw new Error(error.message)
-  return (data as { id: string }).id
-}
-
-export async function updateWaiver(
-  waiverId: string,
-  input: { guardianName: string; purpose: string; documentId?: string },
-): Promise<void> {
-  const patch: { guardian_name: string; purpose: string; document_id?: string } = {
-    guardian_name: input.guardianName,
-    purpose: input.purpose,
-  }
-  if (input.documentId) patch.document_id = input.documentId
-  const { error } = await requireSupabase().from('waivers').update(patch).eq('id', waiverId)
-  if (error) throw new Error(explainEditWindow(error.message))
 }
