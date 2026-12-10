@@ -121,23 +121,61 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(complete.call_args.args[1], {
             "field": "what_happened", "reviewed_facts": draft["notes"], "case_categories": ["other"],
         })
+        self.assertIn("Do not suggest resolutions or action plans", complete.call_args.args[0])
         complete.assert_called_once()
+
+    def test_case_narrative_requests_separate_suggestions_for_an_open_resolution(self):
+        notes = "conference with parents\nresolution (what are the resolutions?)"
+        with patch("guidance_ai.complete", return_value={"text": "A suggested resolution is to clarify the concerns with the family."}) as complete:
+            self.request("draftGuidanceNarrative", input={"target": "narrative", "notes": notes, "violations": ["other"]})
+        instructions, facts = complete.call_args.args
+        self.assertIn("separate paragraph that starts with 'A suggested resolution' and includes a short action plan", instructions)
+        self.assertIn("not proof that a conference took place or that a decision was made", instructions)
+        self.assertIn("Base suggestions on the case details", instructions)
+        self.assertIn("one or two concrete, non-punitive steps", instructions)
+        self.assertEqual(facts, {"field": "narrative", "reviewed_facts": notes, "case_categories": ["other"]})
 
     def test_action_plan_and_session_drafts_use_target_specific_instructions(self):
         examples = (
-            ("plan_goal", "Practice asking for clarification before a disagreement escalates.", "one clear, achievable action plan goal"),
-            ("session_notes", "The student discussed ways to ask for clarification.", "guidance session notes"),
+            (
+                "plan_goal", "Repeated disagreements in group work. Recommend a resolution.",
+                ("one clear, achievable action plan goal", "suggest a resolution and actions", "not agreed decisions"),
+            ),
+            (
+                "session_notes", "Discussed asking for clarification. Student practiced it and agreed to try it in class.",
+                ("Describe the guidance session", "any response or follow-up actually documented", "Do not suggest or invent resolutions"),
+            ),
         )
-        for target, notes, prompt in examples:
+        for target, notes, rules in examples:
             with self.subTest(target=target), patch("guidance_ai.complete", return_value={"text": "Draft text."}) as complete:
                 draft = {"target": target, "notes": notes, "violations": [], "studentName": "Private Name"}
                 self.request("draftGuidanceNarrative", input={**draft, "notes": "Contact student@example.test."}, expected=400)
                 self.assertEqual(self.request("draftGuidanceNarrative", input=draft), {"text": "Draft text."})
                 complete.assert_called_once()
                 instructions, facts = complete.call_args.args
-                self.assertIn(prompt, instructions)
+                for rule in rules:
+                    self.assertIn(rule, instructions)
                 self.assertNotIn("incident report", instructions)
                 self.assertEqual(facts, {"field": target, "reviewed_facts": notes, "case_categories": []})
+
+    def test_all_draft_targets_send_sentence_and_elaboration_instructions_to_openrouter(self):
+        targets = ("narrative", "what_happened", "how_happened", "people_present", "plan_goal", "session_notes")
+        notes = "Practiced asking for clarification; agreed to try it in class."
+        response = b'{"choices":[{"message":{"content":"The student practiced asking for clarification."}}]}'
+        with patch.dict("os.environ", {"OPENROUTER_API_KEY": "test-key", "OPENROUTER_SECRET_ARN": ""}):
+            for target in targets:
+                with self.subTest(target=target), patch("guidance_ai.urlopen", return_value=io.BytesIO(response)) as send:
+                    self.request("draftGuidanceNarrative", input={"target": target, "notes": notes, "violations": []})
+                    system, facts = json.loads(send.call_args.args[0].data)["messages"]
+                    self.assertEqual(system["role"], "system")
+                    for rule in (
+                        "complete sentences", "without headings or bullet points",
+                        "elaborate by connecting relevant details", "two to four sentences",
+                        "Do not pad the draft or add unverified details",
+                    ):
+                        self.assertIn(rule, system["content"])
+                    self.assertEqual(facts["role"], "user")
+                    self.assertEqual(json.loads(facts["content"])["reviewed_facts"], notes)
 
     def test_narrative_draft_without_a_key_reports_missing_configuration(self):
         draft = {"target": "narrative", "notes": "A disagreement was reported.", "violations": []}

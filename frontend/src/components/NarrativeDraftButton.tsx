@@ -13,6 +13,12 @@ interface NarrativeDraftProps {
   disabled?: boolean
 }
 
+const draftHints: Partial<Record<NarrativeTarget, string>> = {
+  narrative: 'Include the case details and any decisions already made. Ask for suggestions if the resolution or next steps are still open.',
+  plan_goal: 'Include the case details and what the plan should address. Mark any decisions or steps that have already been agreed.',
+  session_notes: 'Include what was discussed, how participants responded, and any follow-up they agreed to.',
+}
+
 export function NarrativeDraftButton({ disabled, ...props }: NarrativeDraftProps) {
   const [open, setOpen] = useState(false)
   return (
@@ -37,6 +43,7 @@ function NarrativeDraftDialog({ target, facts, violations = [], onApply, onClose
   const fieldId = useId()
   const request = useRef<AbortController | null>(null)
   const modal = useModal(onClose)
+  const hint = draftHints[target]
   useEffect(() => () => request.current?.abort(), [])
 
   async function generate() {
@@ -73,7 +80,8 @@ function NarrativeDraftDialog({ target, facts, violations = [], onApply, onClose
     >
       <div className="field">
         <label htmlFor={`${fieldId}-facts`}><span>Facts to include</span></label>
-        <textarea id={`${fieldId}-facts`} value={notes} onChange={(event) => {
+        {hint ? <small id={`${fieldId}-hint`} className="muted">{hint}</small> : null}
+        <textarea id={`${fieldId}-facts`} aria-describedby={hint ? `${fieldId}-hint` : undefined} value={notes} onChange={(event) => {
           setNotes(event.target.value)
           setDraft(null)
           setError(null)

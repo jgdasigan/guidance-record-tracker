@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import Markdown, { type Components } from 'react-markdown'
 import { Link, useMatch } from 'react-router-dom'
+import remarkGfm from 'remark-gfm'
 import { analyzeGia, fetchStudentDetail } from '../lib/api.ts'
 import { messageFrom } from '../lib/format.ts'
 import { answerGiaQuestion, type GiaAnswer } from '../lib/gia.ts'
@@ -31,11 +33,27 @@ function GiaIcon({ name, size = 16 }: { name: keyof typeof icons; size?: number 
   )
 }
 
+const markdownComponents: Components = {
+  table: ({ children }) => (
+    <div className="gia-table-scroll" role="region" aria-label="Gia response table" tabIndex={0}>
+      <table>{children}</table>
+    </div>
+  ),
+  th: ({ children, style }) => <th style={style} scope="col">{children}</th>,
+}
+
 function Answer({ answer, onOpenSource }: { answer: GiaAnswer; onOpenSource: () => void }) {
   return (
     <>
       {answer.title ? <strong>{answer.title}</strong> : null}
-      {answer.text ? <p>{answer.text}</p> : null}
+      {answer.text && (answer.textFormat === 'markdown' ? (
+        <div className="gia-markdown">
+          {/* Only the app supplies clickable source links. */}
+          <Markdown remarkPlugins={[remarkGfm]} components={markdownComponents} skipHtml disallowedElements={['a', 'img']} unwrapDisallowed>
+            {answer.text}
+          </Markdown>
+        </div>
+      ) : <p className="gia-answer-text">{answer.text}</p>)}
       {answer.items?.length ? <ul>{answer.items.map((item, index) => <li key={index}>{item}</li>)}</ul> : null}
       {answer.links?.length ? (
         <div className="gia-source-links">

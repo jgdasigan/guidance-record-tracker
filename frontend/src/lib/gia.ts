@@ -11,6 +11,7 @@ interface GiaLink {
 export interface GiaAnswer {
   title?: string
   text?: string
+  textFormat?: 'markdown'
   items?: string[]
   links?: GiaLink[]
   studentId?: string
@@ -96,10 +97,10 @@ async function withAnalysis(answer: GiaAnswer, input: GiaAnalysisInput, analyze:
   if (!analyze) return answer
   try {
     const result = await analyze(input)
-    return { ...answer, text: result.text }
+    return { ...answer, text: result.text, textFormat: 'markdown' }
   } catch (error) {
     const message = error instanceof Error ? error.message : 'AI analysis is unavailable.'
-    return { ...answer, text: answer.text ? `${answer.text} ${message}` : message }
+    return { ...answer, text: answer.text ? `${answer.text}\n\n${message}` : message }
   }
 }
 

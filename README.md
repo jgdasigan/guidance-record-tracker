@@ -71,7 +71,7 @@ The waiver follows the same last step: preview, PDF, then print and/or attach.
 
 - **Sign in** — email and password.
 - **Student list** — search by name or section; filter by status and by grade. Unacknowledged parent-conference alerts sit at the top.
-- **Reporting overview** — student counts, status shares, and violation-tag percentages by school year, grade, gender, and section.
+- **Reporting overview** — student counts, status shares, and violation-tag percentages, with an academic-year filter for case data on the dashboard and in PDF reports.
 - **Year-end student list** — an Excel workbook grouped into grade-level sheets with student name, case, and year-end disposition.
 - **Student record** — the four sections, the status control, documents, and **Create form**.
 - **Ask Gia** — read-only student lookup and record summaries. Chats clear on refresh or sign-out. Optional [OpenRouter analysis and narrative drafting](docs/aws-deployment.md#enable-gia-analysis-and-ai-drafting) send only counts and status for analysis or staff-reviewed facts for drafting.

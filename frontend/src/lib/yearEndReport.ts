@@ -14,7 +14,7 @@ export function downloadYearEndStudentList(
   marks: CaseMark[],
   year: string,
 ): void {
-  if (year === 'all') throw new Error('Choose a school year before downloading the student list.')
+  if (year === 'all') throw new Error('Choose an academic year before downloading the student list.')
 
   const marksByStudent = new Map<string, CaseMark[]>()
   for (const mark of marks) {
@@ -30,7 +30,7 @@ export function downloadYearEndStudentList(
     ))
 
   if (handledStudents.length === 0) {
-    throw new Error(`No guidance cases were recorded for school year ${year}.`)
+    throw new Error(`No guidance cases were recorded for academic year ${year}.`)
   }
 
   const workbook = utils.book_new()

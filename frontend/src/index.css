@@ -1232,6 +1232,22 @@ input.roster-select-record {
 }
 .student-record :is(.entry-top, .entry-pair) { flex-wrap: wrap; }
 .student-record .file-row > :last-child { flex: 1; min-width: 0; }
+.record-document-group + .record-document-group { margin-block-start: 16px; }
+.record-document-details .entry-top { align-items: baseline; gap: 4px 10px; }
+.record-document-details strong { font-size: .88rem; font-weight: 700; }
+.record-document-metadata { color: var(--muted); font-size: .76rem; margin-block: 3px 0; }
+.record-document-description {
+  margin-block: 5px 0;
+  font-size: var(--control-size);
+  white-space: pre-wrap;
+}
+.record-form-attachment {
+  margin-block-start: 9px;
+  padding-block-start: 9px;
+  border-block-start: 1px solid var(--line);
+}
+.record-file-preview .thumb { width: 52px; height: 52px; border-radius: 8px; }
+.record-file-preview .thumb-icon { inline-size: 24px; }
 .student-record .adder > summary {
   width: fit-content;
   margin: 0;
@@ -1244,6 +1260,7 @@ input.roster-select-record {
 }
 .student-record .adder > form { padding-top: 10px; }
 .student-document .page-header h1 { font-size: 1.55rem; }
+.student-document .record-info { margin-block-end: 14px; }
 
 .document-fields {
   min-width: 0;

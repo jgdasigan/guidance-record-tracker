@@ -236,7 +236,7 @@ function OverviewDocument({ data }: { data: OverviewReport }) {
         </Text>
         <View style={styles.filters}>
           <Text style={styles.filterText}>
-            {`School year: ${data.year}  |  Grade: ${data.grade}  |  Section: ${data.section}  |  Gender: ${data.sex}  |  Status: ${data.status}`}
+            {`Academic year: ${data.year}  |  Grade: ${data.grade}  |  Section: ${data.section}  |  Gender: ${data.sex}  |  Status: ${data.status}`}
           </Text>
           <Text style={styles.filterTextSecondary}>
             {`Case violations: ${data.caseViolations}`}

@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useId, useState, type FormEvent } from 'react'
+import { Fragment, useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext.tsx'
 import { DateInput } from '../components/DateInput.tsx'
@@ -35,6 +35,7 @@ import {
   dateTimeLocalValue,
   formatClassAdviser,
   formatDateOnly,
+  formatSchedule,
   formatTimestamp,
   messageFrom,
   NAME_PATTERN_SOURCE,
@@ -63,6 +64,7 @@ import {
   VIOLATION_OPTIONS,
 } from '../lib/labels.ts'
 import { formatStudentName, studentNameParts } from '../lib/studentName.ts'
+import { organizeStudentDocuments } from '../lib/studentDocuments.ts'
 import { useOffice } from '../office/OfficeContext.tsx'
 import type {
   ActionPlan,
@@ -1000,6 +1002,7 @@ function DocumentsSection({
   const [files, setFiles] = useState<File[]>([])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const documents = organizeStudentDocuments(detail)
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
@@ -1039,36 +1042,24 @@ function DocumentsSection({
         <h2>Documents</h2>
         <DocumentChooser student={student} />
       </div>
-      <h3 className="record-content-heading">Call slips</h3>
-      {detail.callSlips.length === 0 ? (
-        <p className="record-empty-note">Saved call slips will appear here.</p>
-      ) : (
-        <ul className="entries">
-          {detail.callSlips.map((slip) => (
-            <CallSlipEntry key={slip.id} slip={slip} onChanged={onChanged} />
-          ))}
-        </ul>
-      )}
-      <h3 className="record-content-heading">Waivers</h3>
-      {detail.waivers.length === 0 ? (
-        <p className="record-empty-note">Saved waivers will appear here.</p>
-      ) : (
-        <ul className="entries">
-          {detail.waivers.map((waiver) => (
-            <WaiverEntry key={waiver.id} waiver={waiver} onChanged={onChanged} />
-          ))}
-        </ul>
-      )}
-      <h3 className="record-content-heading">Files</h3>
-      {detail.documents.length === 0 ? (
-        <p className="record-empty-note">Uploaded and saved documents will appear here.</p>
-      ) : (
-        <ul className="entries">
-          {detail.documents.map((document) => (
-            <DocumentEntry key={document.id} document={document} onChanged={onChanged} />
-          ))}
-        </ul>
-      )}
+      <DocumentGroup title="Call slips" empty={documents.slips.length + documents.looseSlips.length === 0}
+        emptyText="Saved call slips will appear here.">
+        {documents.slips.map(({ form, attachment }) => (
+          <CallSlipEntry key={form.id} slip={form} attachment={attachment} onChanged={onChanged} />
+        ))}
+        {documents.looseSlips.map((document) => <DocumentEntry key={document.id} document={document} onChanged={onChanged} />)}
+      </DocumentGroup>
+      <DocumentGroup title="Waivers" empty={documents.consentForms.length + documents.looseWaivers.length === 0}
+        emptyText="Saved waivers will appear here.">
+        {documents.consentForms.map(({ form, attachment }) => (
+          <WaiverEntry key={form.id} waiver={form} attachment={attachment} onChanged={onChanged} />
+        ))}
+        {documents.looseWaivers.map((document) => <DocumentEntry key={document.id} document={document} onChanged={onChanged} />)}
+      </DocumentGroup>
+      <DocumentGroup title="Files" empty={documents.files.length === 0}
+        emptyText="Certificates, incident reports, and other uploads will appear here.">
+        {documents.files.map((document) => <DocumentEntry key={document.id} document={document} onChanged={onChanged} />)}
+      </DocumentGroup>
       <details className="adder">
         <summary>Upload a document</summary>
         <form onSubmit={(event) => void onSubmit(event)}>
@@ -1099,6 +1090,16 @@ function DocumentsSection({
           <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Uploading…' : 'Upload'}</button>
         </form>
       </details>
+    </section>
+  )
+}
+
+function DocumentGroup({ title, empty, emptyText, children }: { title: string; empty: boolean; emptyText: string; children: ReactNode }) {
+  const headingId = useId()
+  return (
+    <section className="record-document-group" aria-labelledby={headingId}>
+      <h3 id={headingId} className="record-content-heading">{title}</h3>
+      {empty ? <p className="record-empty-note">{emptyText}</p> : <ul className="entries">{children}</ul>}
     </section>
   )
 }
@@ -1542,7 +1543,30 @@ function SessionEntry({ session, onChanged }: { session: SessionLog; onChanged: 
   )
 }
 
-function DocumentEntry({ document, onChanged }: { document: GuidanceDocument; onChanged: () => Promise<void> }) {
+function DocumentDetails({ title, metadata, description, actions }: {
+  title: string
+  metadata: string
+  description?: string | null
+  actions: ReactNode
+}) {
+  return (
+    <div className="record-document-details">
+      <div className="entry-top">
+        <strong>{title}</strong>
+        {actions}
+      </div>
+      <p className="record-document-metadata">{metadata}</p>
+      {description ? <p className="record-document-description">{description}</p> : null}
+    </div>
+  )
+}
+
+function DocumentEntry({ document, onChanged, embedded = false, repeatedDescription }: {
+  document: GuidanceDocument
+  onChanged: () => Promise<void>
+  embedded?: boolean
+  repeatedDescription?: string
+}) {
   const { studentId = '' } = useParams()
   const { editing, openEditor, closeEditor, editorProps } = useInlineEditor()
   const [title, setTitle] = useState(document.title)
@@ -1570,9 +1594,10 @@ function DocumentEntry({ document, onChanged }: { document: GuidanceDocument; on
     }
   }
 
+  const Row = embedded ? 'div' : 'li'
   return (
-    <li className="file-row">
-      <SavedFiles files={[document]} />
+    <Row className={`file-row${embedded ? ' record-form-attachment' : ''}`}>
+      <div className="record-file-preview"><SavedFiles files={[document]} /></div>
       <div>
         {editing ? (
           <form {...editorProps} onSubmit={(event) => void onSave(event)}>
@@ -1592,9 +1617,11 @@ function DocumentEntry({ document, onChanged }: { document: GuidanceDocument; on
             </div>
           </form>
         ) : (
-          <>
-            <div className="entry-top">
-              <strong>{document.title}</strong>
+          <DocumentDetails
+            title={document.title}
+            metadata={`${optionLabel(DOCUMENT_TYPES, document.doc_type)} · ${formatTimestamp(document.created_at)}`}
+            description={document.description === repeatedDescription ? null : document.description}
+            actions={
               <EntryTools
                 createdAt={document.created_at}
                 busy={busy}
@@ -1609,17 +1636,29 @@ function DocumentEntry({ document, onChanged }: { document: GuidanceDocument; on
                   await onChanged()
                 }}
               />
-            </div>
-            <p className="muted">{optionLabel(DOCUMENT_TYPES, document.doc_type)} · {formatTimestamp(document.created_at)}</p>
-            {document.description ? <p>{document.description}</p> : null}
-          </>
+            }
+          />
         )}
       </div>
-    </li>
+    </Row>
   )
 }
 
-function CallSlipEntry({ slip, onChanged }: { slip: CallSlip; onChanged: () => Promise<void> }) {
+function FormAttachment({ document, attachment, repeatedDescription, onChanged }: {
+  document: CallSlip['document']
+  attachment?: GuidanceDocument
+  repeatedDescription: string
+  onChanged: () => Promise<void>
+}) {
+  if (attachment) return <DocumentEntry document={attachment} onChanged={onChanged} embedded repeatedDescription={repeatedDescription} />
+  return document ? <div className="record-form-attachment"><OpenFileButton path={document.storage_path} label="Open PDF" /></div> : null
+}
+
+function CallSlipEntry({ slip, attachment, onChanged }: {
+  slip: CallSlip
+  attachment?: GuidanceDocument
+  onChanged: () => Promise<void>
+}) {
   const { studentId = '' } = useParams()
   const { editing, openEditor, closeEditor, editorProps } = useInlineEditor()
   const [scheduledLocal, setScheduledLocal] = useState(dateTimeLocalValue(slip.scheduled_at))
@@ -1668,10 +1707,11 @@ function CallSlipEntry({ slip, onChanged }: { slip: CallSlip; onChanged: () => P
         </form>
       ) : (
         <>
-          <div className="entry-top">
-            <strong>{formatTimestamp(slip.scheduled_at)}</strong>
-            <div className="row-actions">
-              {slip.document ? <OpenFileButton path={slip.document.storage_path} label="Open PDF" /> : null}
+          <DocumentDetails
+            title={formatTimestamp(slip.scheduled_at)}
+            metadata={`Parent or guardian: ${slip.guardian_name}`}
+            description={slip.reason}
+            actions={
               <EntryTools
                 createdAt={slip.created_at}
                 busy={busy}
@@ -1686,17 +1726,21 @@ function CallSlipEntry({ slip, onChanged }: { slip: CallSlip; onChanged: () => P
                   await onChanged()
                 }}
               />
-            </div>
-          </div>
-          <p>{slip.reason}</p>
-          <p className="muted">{slip.guardian_name}</p>
+            }
+          />
+          <FormAttachment document={slip.document} attachment={attachment}
+            repeatedDescription={`${formatSchedule(new Date(slip.scheduled_at))}. ${slip.reason.trim()}`} onChanged={onChanged} />
         </>
       )}
     </li>
   )
 }
 
-function WaiverEntry({ waiver, onChanged }: { waiver: WaiverRecord; onChanged: () => Promise<void> }) {
+function WaiverEntry({ waiver, attachment, onChanged }: {
+  waiver: WaiverRecord
+  attachment?: GuidanceDocument
+  onChanged: () => Promise<void>
+}) {
   const { studentId = '' } = useParams()
   const { editing, openEditor, closeEditor, editorProps } = useInlineEditor()
   const [guardianName, setGuardianName] = useState(waiver.guardian_name)
@@ -1740,10 +1784,11 @@ function WaiverEntry({ waiver, onChanged }: { waiver: WaiverRecord; onChanged: (
         </form>
       ) : (
         <>
-          <div className="entry-top">
-            <strong>{waiver.guardian_name}</strong>
-            <div className="row-actions">
-              {waiver.document ? <OpenFileButton path={waiver.document.storage_path} label="Open PDF" /> : null}
+          <DocumentDetails
+            title={waiver.guardian_name}
+            metadata={formatTimestamp(waiver.created_at)}
+            description={waiver.purpose}
+            actions={
               <EntryTools
                 createdAt={waiver.created_at}
                 busy={busy}
@@ -1757,10 +1802,9 @@ function WaiverEntry({ waiver, onChanged }: { waiver: WaiverRecord; onChanged: (
                   await onChanged()
                 }}
               />
-            </div>
-          </div>
-          <p>{waiver.purpose}</p>
-          <p className="muted">{formatTimestamp(waiver.created_at)}</p>
+            }
+          />
+          <FormAttachment document={waiver.document} attachment={attachment} repeatedDescription={waiver.purpose} onChanged={onChanged} />
         </>
       )}
     </li>

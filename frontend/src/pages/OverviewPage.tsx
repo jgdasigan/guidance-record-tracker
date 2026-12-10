@@ -51,6 +51,7 @@ const CASE_FILTERS: { value: CaseFilter; label: string }[] = [
 ]
 
 interface ReportFilters {
+  year: string
   grade: string
   section: string
   sex: SexFilter
@@ -147,12 +148,8 @@ export function OverviewPage() {
     setBusy(true)
     setReportError(null)
     try {
-      const reportStudents = studentsMatchingReportFilters(
-        students,
-        caseIndex,
-        year,
-        reportFilters,
-      )
+      const reportYear = reportFilters.year
+      const reportStudents = studentsMatchingReportFilters(students, caseIndex, reportFilters)
       const selectedViolations = new Set(reportFilters.violations)
       const reportMarks = reportFilters.violations.length === 0
         ? marks
@@ -169,7 +166,7 @@ export function OverviewPage() {
       let reportWithCase = 0
       let reportWithSanction = 0
       for (const student of reportStudents) {
-        const studentMarks = marksInYear(reportCaseIndex, student.id, year)
+        const studentMarks = marksInYear(reportCaseIndex, student.id, reportYear)
         if (studentMarks.length === 0) continue
         reportWithCase += 1
         if (studentMarks.some((mark) => mark.sanctions.length > 0)) reportWithSanction += 1
@@ -180,7 +177,7 @@ export function OverviewPage() {
         officeName: school.office_name,
         preparedBy: profile.full_name,
         issuedAt: new Date(),
-        year: year === 'all' ? 'All years' : year,
+        year: reportYear === 'all' ? 'All years' : reportYear,
         grade: reportFilters.grade === 'all' ? 'All grades' : `Grade ${reportFilters.grade}`,
         sex: reportFilters.sex === 'all' ? 'All' : sexLabel(reportFilters.sex),
         section: reportFilters.section === 'all' ? 'All sections' : reportFilters.section,
@@ -196,7 +193,7 @@ export function OverviewPage() {
         statuses: reportStatuses,
         grades: reportGrades,
         sections: reportSections,
-        violations: violationShares(reportMarks, reportStudents, year),
+        violations: violationShares(reportMarks, reportStudents, reportYear),
       })
       downloadPdf(blob, `guidance-dashboard-${todayInputValue()}.pdf`)
       return true
@@ -249,18 +246,10 @@ export function OverviewPage() {
         <>
           <div className="overview-top">
             <div className="overview-selects">
-              <Field label="School year">
-                <select
-                  value={year}
-                  onChange={(event) => {
-                    setYearTouched(true)
-                    setYear(event.target.value)
-                  }}
-                >
-                  <option value="all">All years</option>
-                  {years.map((item) => <option key={item} value={item}>{item}</option>)}
-                </select>
-              </Field>
+              <AcademicYearField years={years} value={year} onChange={(value) => {
+                setYearTouched(true)
+                setYear(value)
+              }} />
               <Field label="Grade">
                 <select value={grade} onChange={(event) => setGrade(event.target.value)}>
                   <option value="all">All grades</option>
@@ -326,7 +315,7 @@ export function OverviewPage() {
             ) : !error ? (
               marks.length === 0
                 ? <EmptyState showIcon={false} title="No case violations yet" description="Violations will appear here as they are recorded in student cases." />
-                : <EmptyState showIcon={false} title="No case violations match these filters" description="Try a different school year or student filter." />
+                : <EmptyState showIcon={false} title="No case violations match these filters" description="Try a different academic year or student filter." />
             ) : null}
           </section>
         </>
@@ -335,8 +324,8 @@ export function OverviewPage() {
         <ReportFilterDialog
           students={students}
           caseIndex={caseIndex}
-          year={year}
-          initialFilters={{ grade, section, sex, status: 'all', violations: [] }}
+          years={years}
+          initialFilters={{ year, grade, section, sex, status: 'all', violations: [] }}
           busy={busy}
           error={reportError}
           onClose={() => setReportOpen(false)}
@@ -344,6 +333,17 @@ export function OverviewPage() {
         />
       ) : null}
     </div>
+  )
+}
+
+function AcademicYearField({ years, value, onChange }: { years: string[]; value: string; onChange: (year: string) => void }) {
+  return (
+    <Field label="Academic year">
+      <select value={value} onChange={(event) => onChange(event.target.value)}>
+        <option value="all">All years</option>
+        {years.map((year) => <option key={year} value={year}>{year}</option>)}
+      </select>
+    </Field>
   )
 }
 
@@ -367,7 +367,6 @@ function ChartFilter<T extends string>({ label, value, options, onChange }: {
 function studentsMatchingReportFilters(
   students: Student[],
   caseIndex: CaseIndex,
-  year: string,
   filters: ReportFilters,
 ): Student[] {
   return students.filter((student) => {
@@ -376,7 +375,7 @@ function studentsMatchingReportFilters(
     if (filters.sex !== 'all' && student.sex !== filters.sex) return false
     if (filters.status !== 'all' && student.status !== filters.status) return false
     if (filters.violations.length === 0) return true
-    return marksInYear(caseIndex, student.id, year).some((mark) => (
+    return marksInYear(caseIndex, student.id, filters.year).some((mark) => (
       mark.violations.some((violation) => filters.violations.includes(violation))
     ))
   })
@@ -385,7 +384,7 @@ function studentsMatchingReportFilters(
 function ReportFilterDialog({
   students,
   caseIndex,
-  year,
+  years,
   initialFilters,
   busy,
   error,
@@ -394,7 +393,7 @@ function ReportFilterDialog({
 }: {
   students: Student[]
   caseIndex: CaseIndex
-  year: string
+  years: string[]
   initialFilters: ReportFilters
   busy: boolean
   error: string | null
@@ -415,7 +414,7 @@ function ReportFilterDialog({
     )].sort((a, b) => a.localeCompare(b)),
     [filters.grade, students],
   )
-  const matchingCount = studentsMatchingReportFilters(students, caseIndex, year, filters).length
+  const matchingCount = studentsMatchingReportFilters(students, caseIndex, filters).length
 
   async function generate() {
     if (busy || modal.closing || matchingCount === 0) return
@@ -435,9 +434,7 @@ function ReportFilterDialog({
     <Modal
       dialog={modal}
       title="Report filters"
-      description={`Students match if they have any selected case violation in ${
-        year === 'all' ? 'any school year' : `school year ${year}`
-      }.`}
+      description="Academic year limits case data. Select case violations to include only students with matching cases."
       size="wide"
       onSubmit={(event) => { event.preventDefault(); void generate() }}
       footerNote={<span aria-live="polite">{matchingCount} {matchingCount === 1 ? 'student matches' : 'students match'} these filters.</span>}
@@ -450,6 +447,8 @@ function ReportFilterDialog({
         </>
       }
     >
+      <AcademicYearField years={years} value={filters.year}
+        onChange={(year) => setFilters((current) => ({ ...current, year }))} />
       <div className="modal-fields modal-fields-two">
         <Field label="Grade">
           <select

@@ -3,12 +3,13 @@ import { Link, useParams } from 'react-router-dom'
 import { StudentBreadcrumbs } from '../components/StudentBreadcrumbs.tsx'
 import { useAuth } from '../auth/AuthContext.tsx'
 import { DateInput } from '../components/DateInput.tsx'
+import { DocumentStudentDetails } from '../components/DocumentStudentDetails.tsx'
 import { LoadingStatus } from '../components/LoadingStatus.tsx'
 import { PdfResult } from '../components/PdfResult.tsx'
 import { Banner, Field, PageHeader } from '../components/ui.tsx'
 import { insertCallSlip, updateCallSlip, uploadStudentFile } from '../lib/api.ts'
 import { downloadPdf, printPdf } from '../lib/files.ts'
-import { downloadName, formatSchedule, messageFrom, recorded, requiredText } from '../lib/format.ts'
+import { downloadName, formatSchedule, messageFrom, requiredText } from '../lib/format.ts'
 import { useOffice } from '../office/OfficeContext.tsx'
 import { renderCallSlip } from '../pdf/callSlip.tsx'
 
@@ -149,20 +150,13 @@ export function CallSlipPage() {
         lede="Choose when the student should report to the office. The form fills in their record, then you can print it or attach the PDF."
       />
       <form className="panel" onSubmit={(event) => void createPreview(event)}>
-        <DateInput label="Date and time" value={scheduledLocal} onValueChange={setScheduledLocal} withTime required />
-        <Field label="Parent or guardian">
-          <input value={guardianName} onChange={(event) => setGuardianName(event.target.value)} required />
-        </Field>
-        <dl className="info-grid">
-          <dt>Student</dt>
-          <dd>{student.full_name}</dd>
-          <dt>Grade and section</dt>
-          <dd>{student.grade_level} - {student.section}</dd>
-          <dt>Age</dt>
-          <dd>{recorded(student.age)}</dd>
-          <dt>Contact number</dt>
-          <dd>{recorded(student.emergency_contact_phone)}</dd>
-        </dl>
+        <DocumentStudentDetails student={student} showContact />
+        <div className="split">
+          <DateInput label="Date and time" value={scheduledLocal} onValueChange={setScheduledLocal} withTime required />
+          <Field label="Parent or guardian">
+            <input value={guardianName} onChange={(event) => setGuardianName(event.target.value)} required />
+          </Field>
+        </div>
         <Field label="Reason for the call">
           <textarea value={reason} onChange={(event) => setReason(event.target.value)} rows={4} required />
         </Field>

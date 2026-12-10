@@ -120,19 +120,55 @@
   overflow-wrap: anywhere;
 }
 
-.gia-message-assistant { background: var(--soft-teal); }
+.gia-message-assistant {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  background: var(--soft-teal);
+}
+
 .gia-message-user { align-self: flex-end; color: #fff; background: var(--green-fill); white-space: pre-wrap; }
-.gia-message p { margin: 0; }
-.gia-message strong { display: block; }
-.gia-message strong + p, .gia-message ul { margin: 5px 0 0; }
-.gia-message ul { padding-inline-start: 20px; }
-.gia-message li + li { margin-top: 3px; }
+.gia-message :is(p, ul, ol) { margin: 0; }
+.gia-message :is(ul, ol) { padding-inline-start: 1.3em; }
+.gia-message li + li, .gia-markdown li > :is(ul, ol, p + p) { margin-block-start: 3px; }
+.gia-answer-text, .gia-markdown :is(p, li) { white-space: pre-line; }
+
+.gia-markdown {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+}
+
+.gia-markdown :is(h1, h2, h3, h4, h5, h6) {
+  margin: 0;
+  font-size: 1em;
+  line-height: 1.4;
+  color: var(--green-deep);
+}
+
+.gia-markdown blockquote {
+  margin: 0;
+  padding-inline-start: 8px;
+  border-inline-start: 2px solid var(--field-line);
+}
+
+.gia-markdown pre {
+  margin: 0;
+  padding: 6px 8px;
+  overflow-x: auto;
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.gia-markdown hr { width: 100%; margin: 0; border: 0; border-block-start: 1px solid var(--field-line); }
+.gia-table-scroll { overflow-x: auto; border-radius: 6px; background: var(--surface); }
+.gia-table-scroll table { width: 100%; border-collapse: collapse; overflow-wrap: normal; }
+.gia-table-scroll :is(th, td) { padding: 5px 8px; border: 1px solid var(--field-line); text-align: start; }
 
 .gia-source-links {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 11px;
-  margin-top: 7px;
 }
 
 .gia-source-links a {

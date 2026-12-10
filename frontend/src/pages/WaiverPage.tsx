@@ -2,12 +2,13 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { StudentBreadcrumbs } from '../components/StudentBreadcrumbs.tsx'
 import { useAuth } from '../auth/AuthContext.tsx'
+import { DocumentStudentDetails } from '../components/DocumentStudentDetails.tsx'
 import { LoadingStatus } from '../components/LoadingStatus.tsx'
 import { PdfResult } from '../components/PdfResult.tsx'
 import { Banner, Field, PageHeader } from '../components/ui.tsx'
 import { insertWaiver, updateWaiver, uploadStudentFile } from '../lib/api.ts'
 import { downloadPdf, printPdf } from '../lib/files.ts'
-import { downloadName, messageFrom, recorded, requiredText } from '../lib/format.ts'
+import { downloadName, messageFrom, requiredText } from '../lib/format.ts'
 import { useOffice } from '../office/OfficeContext.tsx'
 import { renderWaiver } from '../pdf/waiver.tsx'
 
@@ -136,17 +137,10 @@ export function WaiverPage() {
         lede="A short consent form with this student's information. Create the PDF, then print it or attach it to the record."
       />
       <form className="panel" onSubmit={(event) => void createPreview(event)}>
+        <DocumentStudentDetails student={student} />
         <Field label="Parent or guardian">
           <input value={guardianName} onChange={(event) => setGuardianName(event.target.value)} required />
         </Field>
-        <dl className="info-grid">
-          <dt>Student</dt>
-          <dd>{student.full_name}</dd>
-          <dt>Grade and section</dt>
-          <dd>{student.grade_level} - {student.section}</dd>
-          <dt>Age</dt>
-          <dd>{recorded(student.age)}</dd>
-        </dl>
         <Field label="Purpose">
           <textarea
             value={purpose}

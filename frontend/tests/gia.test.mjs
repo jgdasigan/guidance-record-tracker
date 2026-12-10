@@ -26,6 +26,7 @@ test('reports student record totals and school-wide alerts from the supplied dat
   const summary = await answerGiaQuestion('Summarize the student records', context())
   assert.equal(summary.title, 'Student records summary')
   assert.equal(summary.text, '2 student records.')
+  assert.equal(summary.textFormat, undefined)
   assert.ok(summary.items.includes('Cleared: 1'))
   assert.ok(summary.links.some(({ to }) => to === '/dashboard'))
   assert.deepEqual(await answerGiaQuestion('Summarize the student roster', context()), summary)
@@ -79,6 +80,7 @@ test('requires a record context before loading student detail', async () => {
 })
 
 test('the student records analysis prompt does not reuse the previous student', async () => {
+  const analysis = '**Next step:** Review the open alert.\n\n- Check its recorded status.'
   const answer = await answerGiaQuestion('Analyze the student records', context({
     previousStudentId: ana.id,
     analyze: async (input) => {
@@ -87,10 +89,11 @@ test('the student records analysis prompt does not reuse the previous student', 
         focus: 'overview',
         metrics: { cleared: 1, under_assessment: 0, for_counseling: 1, for_recommendation: 0, open_alerts: 1 },
       })
-      return { text: 'Review the open alert.' }
+      return { text: analysis }
     },
   }))
-  assert.equal(answer.text, 'Review the open alert.')
+  assert.equal(answer.text, analysis)
+  assert.equal(answer.textFormat, 'markdown')
   assert.ok(answer.items.includes('Cleared: 1'))
   assert.ok(answer.links.some(({ to }) => to === '/dashboard'))
 })
@@ -110,6 +113,7 @@ test('analyzes a record using just counts and status and preserves the local ans
     },
   }))
   assert.equal(answer.text, 'Analysis unavailable.')
+  assert.equal(answer.textFormat, undefined)
   assert.ok(answer.items.includes('Cases: 1'))
   assert.equal(answer.links[0].to, '/students/ana')
 })
