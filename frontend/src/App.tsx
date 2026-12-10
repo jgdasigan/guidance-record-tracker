@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react'
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider, useAuth } from './auth/AuthContext.tsx'
 import { AskGia } from './components/AskGia.tsx'
+import { LoadingStatus } from './components/LoadingStatus.tsx'
 import { Shell } from './components/Shell.tsx'
 import { OfficeProvider } from './office/OfficeContext.tsx'
 import { SetupScreen, SignIn } from './pages/SignIn.tsx'
@@ -33,7 +34,7 @@ function Gate() {
     <OfficeProvider>
       <HashRouter>
         <Shell>
-          <Suspense fallback={<p className="page muted" role="status">Loading workspace…</p>}>
+          <Suspense fallback={<LoadingStatus>Loading workspace…</LoadingStatus>}>
             <Routes>
               <Route path="/" element={<Navigate to="/students" replace />} />
               <Route path="/students" element={<Dashboard />} />

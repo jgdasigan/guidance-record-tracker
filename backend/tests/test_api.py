@@ -1,10 +1,12 @@
 import base64
+import io
 import json
 import sys
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import Mock, patch
+from urllib.error import HTTPError
 from uuid import uuid4
 
 import boto3
@@ -42,10 +44,10 @@ class ApiTests(unittest.TestCase):
         self.s3 = boto3.client("s3", region_name="us-east-1", config=Config(signature_version="s3v4"))
         self.s3.create_bucket(Bucket="private-records")
         self.staff_id = new_id()
-        cognito = Mock()
-        cognito.get_user.return_value = {"UserAttributes": [{"Name": "name", "Value": "Sample Counselor"}]}
+        self.cognito = Mock()
+        self.cognito.get_user.return_value = {"UserAttributes": [{"Name": "name", "Value": "Sample Counselor"}]}
         resources = patch.object(handler, "resources", return_value=(
-            self.store, Documents(self.s3, self.store, "private-records", 10 * 1024 * 1024), cognito,
+            self.store, Documents(self.s3, self.store, "private-records", 10 * 1024 * 1024), self.cognito,
         ))
         resources.start()
         self.addCleanup(resources.stop)
@@ -90,6 +92,82 @@ class ApiTests(unittest.TestCase):
         self.request("deleteStudent", studentId=student, expected=403)
         self.assertTrue(self.store.get("students", student))
 
+    def test_ai_analysis_sends_only_anonymous_metrics(self):
+        metrics = {"cases": 1, "active_plans": 0, "sessions": 2, "documents": 0, "open_alerts": 0}
+        payload = {"scope": "record", "focus": "cases", "status": "cleared", "metrics": metrics,
+                   "studentName": "Private Name", "question": "Private Question"}
+        response = {"choices": [{"message": {"content": "Review the recorded case."}}]}
+        settings = {"OPENROUTER_API_KEY": "test-key", "OPENROUTER_SECRET_ARN": "", "OPENROUTER_REASONING_EFFORT": "minimal"}
+        with patch.dict("os.environ", settings), patch(
+            "guidance_ai.urlopen", return_value=io.BytesIO(json.dumps(response).encode()),
+        ) as send:
+            self.request("analyzeGia", input=payload, groups='["unapproved"]', expected=403)
+            self.request("analyzeGia", input={**payload, "metrics": {**metrics, "cases": "Private notes"}}, expected=400)
+            self.assertEqual(self.request("analyzeGia", input=payload), {"text": "Review the recorded case."})
+        outbound = json.loads(send.call_args.args[0].data)
+        self.assertEqual(outbound["provider"], {"data_collection": "deny", "zdr": True})
+        self.assertEqual(outbound["reasoning"], {"effort": "minimal"})
+        self.assertEqual(json.loads(outbound["messages"][1]["content"]), {
+            "scope": "record", "focus": "cases", "status": "cleared", "counts": metrics,
+        })
+        send.assert_called_once()
+
+    def test_narrative_draft_accepts_reviewed_facts_but_blocks_contact_details(self):
+        draft = {"target": "what_happened", "notes": "A staff member reported a disagreement.", "violations": ["other"]}
+        with patch("guidance_ai.complete", return_value={"text": "A disagreement was reported."}) as complete:
+            self.request("draftGuidanceNarrative", input={**draft, "notes": "Call 0917-123-4567."}, expected=400)
+            self.request("draftGuidanceNarrative", input={**draft, "notes": "Contact student@example.test."}, expected=400)
+            self.assertEqual(self.request("draftGuidanceNarrative", input=draft), {"text": "A disagreement was reported."})
+        self.assertEqual(complete.call_args.args[1], {
+            "field": "what_happened", "reviewed_facts": draft["notes"], "case_categories": ["other"],
+        })
+        complete.assert_called_once()
+
+    def test_action_plan_and_session_drafts_use_target_specific_instructions(self):
+        examples = (
+            ("plan_goal", "Practice asking for clarification before a disagreement escalates.", "one clear, achievable action plan goal"),
+            ("session_notes", "The student discussed ways to ask for clarification.", "guidance session notes"),
+        )
+        for target, notes, prompt in examples:
+            with self.subTest(target=target), patch("guidance_ai.complete", return_value={"text": "Draft text."}) as complete:
+                draft = {"target": target, "notes": notes, "violations": [], "studentName": "Private Name"}
+                self.request("draftGuidanceNarrative", input={**draft, "notes": "Contact student@example.test."}, expected=400)
+                self.assertEqual(self.request("draftGuidanceNarrative", input=draft), {"text": "Draft text."})
+                complete.assert_called_once()
+                instructions, facts = complete.call_args.args
+                self.assertIn(prompt, instructions)
+                self.assertNotIn("incident report", instructions)
+                self.assertEqual(facts, {"field": target, "reviewed_facts": notes, "case_categories": []})
+
+    def test_narrative_draft_without_a_key_reports_missing_configuration(self):
+        draft = {"target": "narrative", "notes": "A disagreement was reported.", "violations": []}
+        with patch.dict("os.environ", {"OPENROUTER_API_KEY": "", "OPENROUTER_SECRET_ARN": ""}), patch("guidance_ai.urlopen") as send:
+            result = self.request("draftGuidanceNarrative", input=draft, expected=503)
+        self.assertEqual(result, {"message": "OpenRouter is not configured for this workspace."})
+        send.assert_not_called()
+
+    def test_narrative_draft_reports_provider_rate_limits_without_exposing_provider_details(self):
+        draft = {"target": "narrative", "notes": "A disagreement was reported.", "violations": []}
+        message = {"message": "OpenRouter is rate-limiting this model or account. Try again later."}
+        cases = [
+            {"side_effect": HTTPError("https://openrouter.ai", 429, "Private provider detail", {}, io.BytesIO())},
+            {"return_value": io.BytesIO(b'{"error":{"code":429,"message":"Private provider detail"}}')},
+        ]
+        with patch.dict("os.environ", {"OPENROUTER_API_KEY": "test-key", "OPENROUTER_SECRET_ARN": ""}):
+            for response in cases:
+                with patch("guidance_ai.urlopen", **response):
+                    self.assertEqual(self.request("draftGuidanceNarrative", input=draft, expected=503), message)
+
+    def test_narrative_draft_reports_an_output_limit_without_returning_reasoning(self):
+        draft = {"target": "narrative", "notes": "A disagreement was reported.", "violations": []}
+        response = b'{"choices":[{"finish_reason":"length","message":{"content":null,"reasoning":"Private reasoning"}}]}'
+        with patch.dict("os.environ", {"OPENROUTER_API_KEY": "test-key", "OPENROUTER_SECRET_ARN": ""}), patch(
+            "guidance_ai.urlopen", return_value=io.BytesIO(response),
+        ):
+            result = self.request("draftGuidanceNarrative", input=draft, expected=502)
+        self.assertIn("reached its output limit", result["message"])
+        self.assertNotIn("Private reasoning", result["message"])
+
     def test_case_transitions_and_acknowledgement(self):
         student = self.create_student()
         case = new_id()
@@ -121,6 +199,31 @@ class ApiTests(unittest.TestCase):
         self.request("deleteCase", studentId=student, caseId=case)
         self.assertEqual(self.request("fetchAlerts")["items"], [])
 
+    def test_status_history_uses_the_updaters_first_and_last_name(self):
+        email = "joyce@example.test"
+        self.cognito.get_user.return_value = {"UserAttributes": [{"Name": "email", "Value": email}]}
+        student = self.create_student()
+        original, _ = self.store.page("events", student_id=student)
+        self.assertEqual(original[0]["actor_name"], email)
+        self.assertEqual(self.request("fetchStudentDetail", studentId=student)["events"][0]["actor_name"], "Staff member")
+
+        self.cognito.get_user.return_value = {"UserAttributes": [
+            {"Name": "name", "Value": "Dasigan, Joyce M."},
+            {"Name": "given_name", "Value": " Joyce "},
+            {"Name": "family_name", "Value": "Dasigan"},
+            {"Name": "email", "Value": email},
+        ]}
+        self.assertEqual(self.request("fetchProfile")["full_name"], "Dasigan, Joyce M.")
+        self.request("updateStudentStatus", studentId=student, status="for_counseling")
+        self.staff_id = new_id()
+        self.cognito.get_user.reset_mock()
+        events = self.request("fetchStudentDetail", studentId=student)["events"]
+        self.assertEqual([event["actor_name"] for event in events], ["Joyce Dasigan", "Joyce Dasigan"])
+        self.assertTrue(all("actor_first_last_name" not in event for event in events))
+        self.cognito.get_user.assert_not_called()
+        stored, _ = self.store.page("events", student_id=student)
+        self.assertEqual(next(event["actor_name"] for event in stored if event["id"] == original[0]["id"]), email)
+
     def test_incident_report_draft_prefills_only_known_facts_from_the_selected_student_and_case(self):
         student = self.create_student()
         other_student = self.create_student("Another Student")
@@ -148,7 +251,10 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(values["what_happened"], "Private case narrative")
         self.assertEqual(values["actions"], [])
         self.assertEqual(values["attachments"], [])
-        for field in ("guardian_contact", "location", "witness_one", "reviewed_by", "acknowledged_on"):
+        for field in (
+            "guardian_contact", "location", "witness_one", "reviewed_by", "acknowledged_on",
+            "preparer_signature", "reviewer_signature", "acknowledger_signature",
+        ):
             self.assertEqual(values[field], "")
         no_case = self.request("fetchIncidentReportDraft", studentId=student)["values"]
         self.assertEqual(no_case["student_name"], values["student_name"])
@@ -164,13 +270,23 @@ class ApiTests(unittest.TestCase):
         })
         self.request("updateStudentStatus", studentId=student, status="cleared", description="Reviewed")
         incident, certificate = new_id(), new_id()
-        self.upload(student, incident, docType="incident_report", title="Incident Report", caseHistoryId=case)
-        self.upload(student, certificate, docType="good_moral_certificate", title="Good Moral Certificate")
+        paths = {
+            incident: self.upload(student, incident, docType="incident_report", title="Incident Report", caseHistoryId=case),
+            certificate: self.upload(student, certificate, docType="good_moral_certificate", title="Good Moral Certificate"),
+        }
         documents = {row["id"]: row for row in self.request("fetchStudentDetail", studentId=student)["documents"]}
         self.assertEqual(documents[incident]["doc_type"], "incident_report")
         self.assertEqual(documents[incident]["case_history_id"], case)
         self.assertEqual(documents[certificate]["doc_type"], "good_moral_certificate")
         self.assertIsNone(documents[certificate]["case_history_id"])
+        self.assertEqual(set(self.request("signedDocumentUrls", paths=list(paths.values()))), set(paths.values()))
+        for document, path in paths.items():
+            self.assertEqual(documents[document]["storage_path"], path)
+            saved = self.s3.get_object(Bucket="private-records", Key=path)
+            self.assertEqual(saved["ContentType"], "application/pdf")
+            self.assertEqual(saved["Body"].read(), b"%PDF-1")
+        staged = self.s3.list_objects_v2(Bucket="private-records", Prefix="staging/")
+        self.assertEqual(staged["KeyCount"], 0)
 
     def test_batch_is_validated_and_retries_do_not_duplicate_history(self):
         row = {"id": new_id(), "input": student_data()}

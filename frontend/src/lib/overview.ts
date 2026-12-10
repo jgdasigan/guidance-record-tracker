@@ -1,3 +1,4 @@
+import { formatClassSection } from './format.ts'
 import { VIOLATION_OPTIONS } from './labels.ts'
 import type { CaseMark, GuidanceStatus, Student, StudentSex } from './types.ts'
 
@@ -75,10 +76,11 @@ export function filterStudents(
   // A student added this year has no case yet. Keep them on the roster so the
   // grade chart does not collapse to the grades that already have cases.
   // The school year still decides which cases count for the case-history filter.
+  const sectionFilter = formatClassSection(filters.section)
   return students.filter((student) => {
     if (filters.grade !== 'all' && student.grade_level !== filters.grade) return false
     if (filters.sex !== 'all' && student.sex !== filters.sex) return false
-    if (filters.section !== 'all' && student.section !== filters.section) return false
+    if (sectionFilter !== 'all' && formatClassSection(student.section) !== sectionFilter) return false
     return matchesCase(student.id, filters.caseHistory, index, filters.year)
   })
 }
@@ -123,12 +125,13 @@ export function gradeShares(students: Student[]): Share[] {
 }
 
 export function sectionShares(students: Student[]): Share[] {
-  const sections = [...new Set(students.map((student) => student.section))].sort((a, b) => a.localeCompare(b))
-  return shareFromCounts(sections.map((section) => ({
-    key: section,
-    label: section,
-    count: students.filter((student) => student.section === section).length,
-  })))
+  const counts = new Map<string, number>()
+  for (const student of students) {
+    const section = formatClassSection(student.section)
+    counts.set(section, (counts.get(section) ?? 0) + 1)
+  }
+  const sections = [...counts].sort(([first], [second]) => first.localeCompare(second))
+  return shareFromCounts(sections.map(([label, count]) => ({ key: label, label, count })))
 }
 
 export function violationShares(

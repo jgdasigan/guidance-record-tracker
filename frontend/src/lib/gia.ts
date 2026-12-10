@@ -1,3 +1,4 @@
+import type { GiaAnalysisFocus, GiaAnalysisInput } from './api.ts'
 import { formatDateOnly, formatTimestamp } from './format.ts'
 import { DOCUMENT_TYPES, PLAN_STATUSES, SANCTION_PROGRESS_OPTIONS, SESSION_TYPES, STATUS_OPTIONS, VIOLATION_OPTIONS, optionLabel, statusLabel } from './labels.ts'
 import type { AlertRow, Student, StudentDetail } from './types.ts'
@@ -21,15 +22,16 @@ interface GiaContext {
   activeStudentId?: string
   previousStudentId?: string
   loadDetail: (studentId: string) => Promise<StudentDetail>
+  analyze?: (input: GiaAnalysisInput) => Promise<{ text: string }>
 }
 
 const recentLimit = 5
-const rosterLink = { label: 'Open student roster', to: '/students' }
+const rosterLink = { label: 'Open student records', to: '/students' }
 const alertsLink = { label: 'Open Alerts', to: '/alerts' }
 const currentStudentReferences = new Set(['student', 'the student', 'this student', 'current student', 'the current student', 'this record', 'current record', 'them', 'him', 'her'])
 const lookupPrefix = /^(?:please )?(?:(?:find|look up|search for|open)\s+(?:the\s+)?(?:student\s+|record (?:for|of)\s+)?|(?:student|record)\s+)(.*)$/
 const help: GiaAnswer = {
-  text: 'I can summarize the roster or a student record, check open alerts, and list recent cases, action plans, sessions, or documents. Try “Summarize this student” on a record or “Find student” followed by a name.',
+  text: 'I can summarize student records, check open alerts, and list recent cases, action plans, sessions, or documents. Try “Summarize this student” on a record or “Find student” followed by a name.',
   links: [rosterLink, alertsLink],
 }
 
@@ -57,8 +59,8 @@ function findStudents(query: string, subject: string | undefined, students: Stud
 
 function summarizeRoster(students: Student[]): GiaAnswer {
   return {
-    title: 'Student roster summary',
-    text: `${students.length} ${students.length === 1 ? 'student' : 'students'} in the roster.`,
+    title: 'Student records summary',
+    text: `${students.length} student ${students.length === 1 ? 'record' : 'records'}.`,
     items: STATUS_OPTIONS.map(({ value, label }) => `${label}: ${students.filter((student) => student.status === value).length}`),
     links: [rosterLink, { label: 'Open Dashboard', to: '/dashboard' }],
   }
@@ -79,8 +81,31 @@ function recordList(title: string, items: string[], empty: string) {
   return { title, text: items.length ? `Showing ${Math.min(items.length, recentLimit)} of ${items.length}.` : empty, items: items.slice(0, recentLimit) }
 }
 
+function getAnalysisFocus(query: string): GiaAnalysisFocus | undefined {
+  if (!/\b(?:analy[sz]\w*|insights?)\b/.test(query)) return
+  if (/\balerts?\b/.test(query)) return 'alerts'
+  if (/\b(?:cases?|incidents?|sanctions?)\b/.test(query)) return 'cases'
+  if (/\bplans?\b/.test(query)) return 'plans'
+  if (/\bsessions?\b/.test(query)) return 'sessions'
+  if (/\b(?:documents?|files?)\b/.test(query)) return 'documents'
+  if (/\bstatus\b/.test(query)) return 'status'
+  return 'overview'
+}
+
+async function withAnalysis(answer: GiaAnswer, input: GiaAnalysisInput, analyze: GiaContext['analyze']): Promise<GiaAnswer> {
+  if (!analyze) return answer
+  try {
+    const result = await analyze(input)
+    return { ...answer, text: result.text }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'AI analysis is unavailable.'
+    return { ...answer, text: answer.text ? `${answer.text} ${message}` : message }
+  }
+}
+
 export async function answerGiaQuestion(question: string, context: GiaContext): Promise<GiaAnswer> {
   const query = normalize(question)
+  const analysisFocus = getAnalysisFocus(query)
   const lookingUp = /^(?:please )?(?:find|look up|search for|open student|open record)\b/.test(query)
   const subject = (lookingUp ? query.match(lookupPrefix)?.[1] : undefined)
     ?? query.match(/\b(?:for|about|of|named|called) (.+)$/)?.[1]
@@ -89,13 +114,24 @@ export async function answerGiaQuestion(question: string, context: GiaContext): 
     ? currentStudentReferences.has(subject)
     : mentionsPrevious || /\b(?:this student|current student|this record|current record)\b/.test(query)
   const wantsAlerts = /\balerts?\b/.test(query)
-  if (wantsAlerts && /\bschool wide\b/.test(query)) return summarizeAlerts(context.openAlerts)
-  if (/\b(?:student roster|the roster|how many students|student count|all students)\b/.test(query) && !lookingUp && !wantsAlerts) {
+  const schoolWide = /\bschool wide\b/.test(query)
+  const candidates = findStudents(query, subject, context.students)
+  const rosterQuestion = /\b(?:student roster|the roster|how many students|student count|all students)\b/.test(query)
+    || (!subject && !hasContextSubject && !candidates.length && /\b(?:student records|the records|all records)\b/.test(query))
+  if (analysisFocus && (schoolWide || rosterQuestion || (!subject && !candidates.length && !hasContextSubject
+    && !context.activeStudentId && !context.previousStudentId))) {
+    const counts = Object.fromEntries(STATUS_OPTIONS.map(({ value }) => [value, 0]))
+    for (const student of context.students) counts[student.status] += 1
+    return withAnalysis(summarizeRoster(context.students), {
+      scope: 'roster', focus: analysisFocus, metrics: { ...counts, open_alerts: context.openAlerts.length },
+    }, context.analyze)
+  }
+  if (wantsAlerts && schoolWide) return summarizeAlerts(context.openAlerts)
+  if (rosterQuestion && !lookingUp && !wantsAlerts) {
     return summarizeRoster(context.students)
   }
 
-  const candidates = findStudents(query, subject, context.students)
-  if (wantsAlerts && !subject && !candidates.length && !hasContextSubject) return summarizeAlerts(context.openAlerts)
+  if (wantsAlerts && !analysisFocus && !subject && !candidates.length && !hasContextSubject) return summarizeAlerts(context.openAlerts)
   if (candidates.length > 1) {
     return {
       text: 'More than one student matches. Open the intended record, then ask about this student.',
@@ -104,7 +140,7 @@ export async function answerGiaQuestion(question: string, context: GiaContext): 
   }
   const namedStudent = candidates[0]
   if (!namedStudent && subject && !hasContextSubject) {
-    return { text: 'I couldn’t match that student in the roster. Try their full name or open their record first.', links: [rosterLink] }
+    return { text: 'I couldn’t find that student in the records. Try their full name or open their record first.', links: [rosterLink] }
   }
   if (lookingUp && !namedStudent && !hasContextSubject) {
     return { text: 'Enter the student’s name, for example “Find student [full name]”.', links: [rosterLink] }
@@ -117,7 +153,7 @@ export async function answerGiaQuestion(question: string, context: GiaContext): 
   const wantsPlans = /\bplans?\b|\bfollow ups?\b/.test(query)
   const wantsSessions = /\bsessions?\b/.test(query)
   const wantsDocuments = /\b(?:documents?|pdfs?|files?|call slips?|waivers?|good moral(?: certificate)?)\b/.test(query)
-  const wantsSummary = /\b(?:summary|summariz\w*|status)\b/.test(query) || (namedStudent != null && normalize(namedStudent.full_name) === query)
+  const wantsSummary = analysisFocus || /\b(?:summary|summariz\w*|status)\b/.test(query) || (namedStudent != null && normalize(namedStudent.full_name) === query)
   if (!(lookingUp || wantsSummary || wantsAlerts || wantsCases || wantsPlans || wantsSessions || wantsDocuments)) return help
   if (!student) {
     return { text: 'Open a student record or add a student’s name to your question so I know whose record to look up.', links: [rosterLink] }
@@ -126,6 +162,22 @@ export async function answerGiaQuestion(question: string, context: GiaContext): 
   const title = student.full_name
   const source = { studentId: student.id, links: [studentLink(student)] }
   const recordItems = [`Grade and section: ${student.grade_level} / ${student.section}`, `Guidance status: ${statusLabel(student.status)}`]
+  if (analysisFocus) {
+    const detail = await context.loadDetail(student.id)
+    const metrics = {
+      cases: detail.cases.length,
+      active_plans: detail.plans.filter((plan) => plan.status === 'active').length,
+      sessions: detail.sessions.length,
+      documents: detail.documents.length,
+      open_alerts: context.openAlerts.filter((alert) => alert.student_id === student.id).length,
+    }
+    return withAnalysis({
+      ...source,
+      title: `${title} · Record analysis`,
+      items: [...recordItems, `Cases: ${metrics.cases}`, `Active action plans: ${metrics.active_plans}`,
+        `Sessions: ${metrics.sessions}`, `Documents: ${metrics.documents}`, `Open alerts: ${metrics.open_alerts}`],
+    }, { scope: 'record', focus: analysisFocus, status: student.status, metrics }, context.analyze)
+  }
   if (wantsAlerts) return summarizeAlerts(context.openAlerts, student)
   const formRoutes = [
     { pattern: /\bcall slips?\b/, label: 'Open call slip', suffix: 'call-slip' },

@@ -2,10 +2,12 @@ import { Fragment, useCallback, useEffect, useId, useState, type FormEvent } fro
 import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext.tsx'
 import { DateInput } from '../components/DateInput.tsx'
+import { LoadingStatus } from '../components/LoadingStatus.tsx'
 import { Modal, useModal } from '../components/Modal.tsx'
 import { StudentBreadcrumbs } from '../components/StudentBreadcrumbs.tsx'
 import { useAnimatedDismiss } from '../components/useAnimatedDismiss.ts'
 import { Banner, Field, FilePicker, OpenFileButton, SavedFiles, StatusPill, useEditWindow } from '../components/ui.tsx'
+import { NarrativeDraftButton } from '../components/NarrativeDraftButton.tsx'
 import {
   createCase,
   createPlan,
@@ -31,6 +33,7 @@ import {
 import { ATTACHABLE_ACCEPT, ATTACHABLE_EXTENSIONS } from '../lib/files.ts'
 import {
   dateTimeLocalValue,
+  formatClassAdviser,
   formatDateOnly,
   formatTimestamp,
   messageFrom,
@@ -103,7 +106,7 @@ export function StudentRecord() {
     void loadDetail()
   }, [loadDetail])
 
-  if (loading) return <p className="muted">Loading student…</p>
+  if (loading) return <LoadingStatus>Loading student records…</LoadingStatus>
   if (!student || !profile) {
     return (
       <div className="page">
@@ -201,9 +204,7 @@ export function StudentRecord() {
           <SessionsSection studentId={student.id} detail={detail} onChanged={loadDetail} />
           <DocumentsSection student={student} detail={detail} onChanged={loadDetail} />
         </>
-      ) : (
-        <p className="muted">Loading the record…</p>
-      )}
+      ) : !detailError ? <LoadingStatus>Loading the record…</LoadingStatus> : null}
     </div>
   )
 }
@@ -247,7 +248,7 @@ function StatusDialog({
       dialog={modal}
       title="Update status"
       description="Choose a new guidance status and add a note for the student's history."
-      size="compact"
+      size="wide"
       onSubmit={(event) => void onSubmit(event)}
       actions={
         <>
@@ -298,7 +299,7 @@ function InfoSection({
   const [middleName, setMiddleName] = useState(initialName.middle_name ?? '')
   const [gradeLevel, setGradeLevel] = useState(student.grade_level)
   const [section, setSection] = useState(student.section)
-  const [classAdviser, setClassAdviser] = useState(student.class_adviser ?? '')
+  const [classAdviser, setClassAdviser] = useState(formatClassAdviser(student.class_adviser) ?? '')
   const [sex, setSex] = useState<StudentSex | ''>(student.sex ?? '')
   const [age, setAge] = useState(student.age == null ? '' : String(student.age))
   const [contactName, setContactName] = useState(
@@ -320,7 +321,7 @@ function InfoSection({
     setMiddleName(name.middle_name ?? '')
     setGradeLevel(student.grade_level)
     setSection(student.section)
-    setClassAdviser(student.class_adviser ?? '')
+    setClassAdviser(formatClassAdviser(student.class_adviser) ?? '')
     setSex(student.sex ?? '')
     setAge(student.age == null ? '' : String(student.age))
     setContactName(student.emergency_contact_name ?? '')
@@ -344,7 +345,7 @@ function InfoSection({
         full_name: formatStudentName(name),
         grade_level: requiredText(gradeLevel, 'Grade'),
         section: requiredText(section, 'Section'),
-        class_adviser: optionalText(classAdviser),
+        class_adviser: formatClassAdviser(classAdviser),
         sex: requiredSex(sex),
         age: parseOptionalAge(age),
         emergency_contact_name: optionalLetters(contactName, 'Emergency contact'),
@@ -362,19 +363,37 @@ function InfoSection({
     }
   }
 
+  const emergencyContact = student.emergency_contact_name
+    ? `${student.emergency_contact_name}${student.emergency_contact_relationship ? ` (${student.emergency_contact_relationship})` : ''}`
+    : 'Not recorded'
+  const details = [
+    ['Name', student.full_name],
+    ['Grade', student.grade_level],
+    ['Age', recorded(student.age)],
+    ['Section', student.section],
+    ['Sex', sexLabel(student.sex)],
+    ['Class adviser', recorded(formatClassAdviser(student.class_adviser))],
+    ['Emergency contact', emergencyContact],
+    ['Contact number', recorded(student.emergency_contact_phone)],
+  ]
+
   return (
     <section className="panel">
       <div className="section-head">
         <h2>Student information</h2>
-
-        <button
-          type="button"
-          className="btn btn-ghost"
-          onClick={editing ? closeEditor : openEditor}
-          disabled={busy}
-        >
-          {editing ? 'Close' : 'Edit'}
-        </button>
+        <div className="record-info-actions">
+          <span className="record-info-updated">
+            Last updated · <time dateTime={student.updated_at}>{formatTimestamp(student.updated_at)}</time>
+          </span>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={editing ? closeEditor : openEditor}
+            disabled={busy}
+          >
+            {editing ? 'Close' : 'Edit'}
+          </button>
+        </div>
       </div>
 
       {editing ? (
@@ -515,36 +534,13 @@ function InfoSection({
           </button>
         </form>
       ) : (
-        <dl className="info-grid record-info">
-          <dt>Name</dt>
-          <dd>{student.full_name}</dd>
-          <dt>Grade</dt>
-          <dd>{student.grade_level}</dd>
-          <dt>Section</dt>
-          <dd>{student.section}</dd>
-          <dt>Class adviser</dt>
-          <dd>{recorded(student.class_adviser)}</dd>
-          <dt>Age</dt>
-          <dd>{recorded(student.age)}</dd>
-          <dt>Sex</dt>
-          <dd>{sexLabel(student.sex)}</dd>
-
-          <dt>Emergency contact</dt>
-          <dd>
-            {student.emergency_contact_name
-              ? `${student.emergency_contact_name}${
-                  student.emergency_contact_relationship
-                    ? ` (${student.emergency_contact_relationship})`
-                    : ''
-                }`
-              : 'Not recorded'}
-          </dd>
-
-          <dt>Contact number</dt>
-          <dd>{recorded(student.emergency_contact_phone)}</dd>
-
-          <dt>Last updated</dt>
-          <dd>{formatTimestamp(student.updated_at)}</dd>
+        <dl className="record-info">
+          {details.map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
         </dl>
       )}
     </section>
@@ -627,8 +623,10 @@ function CasesSection({
 
   return (
     <section className="panel">
-      <h2>Case history</h2>
-      {detail.cases.length === 0 ? <p className="record-empty">No cases yet.</p> : (
+      <h2 className="record-content-heading">Case history</h2>
+      {detail.cases.length === 0 ? (
+        <p className="record-empty-note">Cases will appear here once they’re added to this record.</p>
+      ) : (
         <ul className="entries">
           {detail.cases.map((item) => (
             <CaseEntry
@@ -655,6 +653,7 @@ function CasesSection({
           <Field label="Narrative">
             <textarea value={narrative} onChange={(event) => setNarrative(event.target.value)} rows={4} required />
           </Field>
+          <NarrativeDraftButton target="narrative" facts={narrative.trim() || additionalNotes} violations={violations} onApply={setNarrative} disabled={busy} />
           <div className="split">
             <Field label="Perpetrator">
               <input value={perpetrator} onChange={(event) => setPerpetrator(event.target.value)} />
@@ -828,8 +827,10 @@ function PlansSection({
 
   return (
     <section className="panel">
-      <h2>Action plan</h2>
-      {detail.plans.length === 0 ? <p className="record-empty">No goals yet.</p> : (
+      <h2 className="record-content-heading">Action plan</h2>
+      {detail.plans.length === 0 ? (
+        <p className="record-empty-note">Add a goal to start tracking this student’s progress.</p>
+      ) : (
         <ul className="entries">
           {detail.plans.map((plan) => (
             <PlanEntry key={plan.id} plan={plan} onChanged={onChanged} onStatus={(next) => changeStatus(plan.id, next)} />
@@ -842,6 +843,7 @@ function PlansSection({
           <Field label="Goal">
             <textarea value={goal} onChange={(event) => setGoal(event.target.value)} rows={3} required />
           </Field>
+          <NarrativeDraftButton target="plan_goal" facts={goal} onApply={setGoal} disabled={busy} />
           <DateInput label="Target date" value={targetDate} onValueChange={setTargetDate} />
           {error ? <Banner tone="error">{error}</Banner> : null}
           <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save goal'}</button>
@@ -889,8 +891,10 @@ function SessionsSection({
 
   return (
     <section className="panel">
-      <h2>Session logs</h2>
-      {detail.sessions.length === 0 ? <p className="record-empty">No sessions yet.</p> : (
+      <h2 className="record-content-heading">Session logs</h2>
+      {detail.sessions.length === 0 ? (
+        <p className="record-empty-note">Logged guidance sessions will appear here.</p>
+      ) : (
         <ul className="entries">
           {detail.sessions.map((session) => (
             <SessionEntry key={session.id} session={session} onChanged={onChanged} />
@@ -911,6 +915,7 @@ function SessionsSection({
           <Field label="Notes">
             <textarea value={notes} onChange={(event) => setNotes(event.target.value)} rows={4} required />
           </Field>
+          <NarrativeDraftButton target="session_notes" facts={notes} onApply={setNotes} disabled={busy} />
           {error ? <Banner tone="error">{error}</Banner> : null}
           <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save session'}</button>
         </form>
@@ -941,7 +946,7 @@ function DocumentChooser({ student }: { student: Student }) {
 function DocumentChooserDialog({ student, onClose }: { student: Student; onClose: () => void }) {
   const modal = useModal(onClose)
   return (
-    <Modal dialog={modal} title="Generate Documents" description={student.full_name}>
+    <Modal dialog={modal} title="Generate Documents" description={student.full_name} size="wide">
       <div className="document-options">
         {DOCUMENT_OPTIONS.map(({ route, label, description }) => {
           const eligible = route !== 'good-moral' || student.status === 'cleared'
@@ -1034,24 +1039,30 @@ function DocumentsSection({
         <h2>Documents</h2>
         <DocumentChooser student={student} />
       </div>
-      <h3>Call slips</h3>
-      {detail.callSlips.length === 0 ? <p className="record-empty">No call slips yet.</p> : (
+      <h3 className="record-content-heading">Call slips</h3>
+      {detail.callSlips.length === 0 ? (
+        <p className="record-empty-note">Saved call slips will appear here.</p>
+      ) : (
         <ul className="entries">
           {detail.callSlips.map((slip) => (
             <CallSlipEntry key={slip.id} slip={slip} onChanged={onChanged} />
           ))}
         </ul>
       )}
-      <h3>Waivers</h3>
-      {detail.waivers.length === 0 ? <p className="record-empty">No waivers yet.</p> : (
+      <h3 className="record-content-heading">Waivers</h3>
+      {detail.waivers.length === 0 ? (
+        <p className="record-empty-note">Saved waivers will appear here.</p>
+      ) : (
         <ul className="entries">
           {detail.waivers.map((waiver) => (
             <WaiverEntry key={waiver.id} waiver={waiver} onChanged={onChanged} />
           ))}
         </ul>
       )}
-      <h3>Files</h3>
-      {detail.documents.length === 0 ? <p className="record-empty">No files yet.</p> : (
+      <h3 className="record-content-heading">Files</h3>
+      {detail.documents.length === 0 ? (
+        <p className="record-empty-note">Uploaded and saved documents will appear here.</p>
+      ) : (
         <ul className="entries">
           {detail.documents.map((document) => (
             <DocumentEntry key={document.id} document={document} onChanged={onChanged} />
@@ -1118,30 +1129,45 @@ function EntryTools({
   const withinWindow = useEditWindow(createdAt)
   const open = alwaysEditable || withinWindow
   const [confirming, setConfirming] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  if (!open) return null
+  const disabled = busy || deleting
+
+  async function confirmDelete() {
+    if (disabled) return
+    setDeleting(true)
+    setError(null)
+    try {
+      await onDelete()
+      setConfirming(false)
+    } catch (caught) {
+      setError(messageFrom(caught))
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  if (!open && !deleting) return null
   return (
     <div className="row-actions">
-      <button type="button" className="btn btn-ghost btn-small" onClick={onEdit} disabled={busy}>Edit</button>
+      <button type="button" className="btn btn-ghost btn-small" onClick={onEdit} disabled={disabled}>Edit</button>
       {confirming ? (
         <>
           <button
             type="button"
             className="btn btn-danger btn-small"
-            disabled={busy}
-            onClick={() => {
-              void onDelete().catch((caught) => {
-                setError(messageFrom(caught))
-                setConfirming(false)
-              })
-            }}
+            disabled={disabled}
+            onClick={() => void confirmDelete()}
           >
-            Confirm delete
+            {deleting ? 'Deleting…' : 'Confirm delete'}
           </button>
-          <button type="button" className="btn btn-ghost btn-small" onClick={() => setConfirming(false)} disabled={busy}>Cancel</button>
+          <button type="button" className="btn btn-ghost btn-small" onClick={() => {
+            setConfirming(false)
+            setError(null)
+          }} disabled={disabled}>Cancel</button>
         </>
       ) : (
-        <button type="button" className="btn btn-danger btn-small" onClick={() => setConfirming(true)} disabled={busy}>Delete</button>
+        <button type="button" className="btn btn-danger btn-small" onClick={() => setConfirming(true)} disabled={disabled}>Delete</button>
       )}
       {error ? <Banner tone="error">{error}</Banner> : null}
     </div>
@@ -1246,6 +1272,7 @@ function CaseEntry({
           <Field label="Narrative">
             <textarea value={narrative} onChange={(event) => setNarrative(event.target.value)} rows={4} required />
           </Field>
+          <NarrativeDraftButton target="narrative" facts={narrative.trim() || additionalNotes} violations={violations} onApply={setNarrative} disabled={busy} />
           <div className="split">
             <Field label="Perpetrator">
               <input value={perpetrator} onChange={(event) => setPerpetrator(event.target.value)} />
@@ -1403,6 +1430,7 @@ function PlanEntry({
           <Field label="Goal">
             <textarea value={goal} onChange={(event) => setGoal(event.target.value)} rows={3} required />
           </Field>
+          <NarrativeDraftButton target="plan_goal" facts={goal} onApply={setGoal} disabled={busy} />
           <StatusSelect value={plan.status} disabled={!editable || busy} onChange={(next) => void onStatus(next)} />
           <DateInput label="Target date" value={targetDate} onValueChange={setTargetDate} />
           {error ? <Banner tone="error">{error}</Banner> : null}
@@ -1480,6 +1508,7 @@ function SessionEntry({ session, onChanged }: { session: SessionLog; onChanged: 
           <Field label="Notes">
             <textarea value={notes} onChange={(event) => setNotes(event.target.value)} rows={4} required />
           </Field>
+          <NarrativeDraftButton target="session_notes" facts={notes} onApply={setNotes} disabled={busy} />
           {error ? <Banner tone="error">{error}</Banner> : null}
           <div className="form-actions">
             <button type="button" className="btn btn-ghost" onClick={closeEditor} disabled={busy}>Cancel</button>
@@ -1543,13 +1572,7 @@ function DocumentEntry({ document, onChanged }: { document: GuidanceDocument; on
 
   return (
     <li className="file-row">
-      <SavedFiles
-        files={[document]}
-        onRemove={async (id) => {
-          await deleteStudentFile(studentId, id)
-          await onChanged()
-        }}
-      />
+      <SavedFiles files={[document]} />
       <div>
         {editing ? (
           <form {...editorProps} onSubmit={(event) => void onSave(event)}>

@@ -1,11 +1,14 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type DragEvent, type FormEvent, type PointerEvent, type WheelEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext.tsx'
+import { LoadingStatus } from '../components/LoadingStatus.tsx'
 import { Modal, useModal } from '../components/Modal.tsx'
-import { Banner, Field, PageHeader, StatusPill, StudentAvatar } from '../components/ui.tsx'
+import { Banner, EmptyState, Field, PageHeader, StatusPill, StudentAvatar } from '../components/ui.tsx'
 import { createStudent, createStudents, deleteStudent } from '../lib/api.ts'
 import { isClassRecordFile, parseClassRecord, planRosterImport, type ClassRoster } from '../lib/classRecord.ts'
 import {
+  formatClassAdviser,
+  formatClassSection,
   messageFrom,
   NAME_PATTERN_SOURCE,
   optionalLetters,
@@ -22,7 +25,11 @@ import { useOffice } from '../office/OfficeContext.tsx'
 import type { GuidanceStatus, Student, StudentSex, ViolationType } from '../lib/types.ts'
 
 const DELETE_CONFIRMATION = 'confirm'
-const MAX_PAGE_SIZE = 10
+const MAX_PAGE_SIZE = 15
+const ROSTER_WHEEL_IDLE_MS = 180
+const ROSTER_WHEEL_THRESHOLD = 36
+const ROSTER_SWIPE_THRESHOLD = 48
+const rosterSizing = { '--roster-page-limit': MAX_PAGE_SIZE } as CSSProperties
 
 function normalizeRosterSearch(value: string) {
   return value.toLowerCase().replace(/[,\s]+/g, ' ').trim()
@@ -38,9 +45,10 @@ function useRosterPageSize() {
 
     const fitRows = () => {
       const styles = getComputedStyle(viewport)
-      const rowHeight = parseFloat(styles.getPropertyValue('--roster-row-height'))
+      const minimumRowHeight = parseFloat(styles.getPropertyValue('--roster-min-row-height'))
       const headingHeight = parseFloat(styles.getPropertyValue('--roster-heading-height'))
-      const fittedRows = Math.floor((viewport.clientHeight - headingHeight) / rowHeight)
+      const availableHeight = viewport.getBoundingClientRect().height - headingHeight
+      const fittedRows = Math.floor(availableHeight / minimumRowHeight)
       setPageSize(Math.max(1, Math.min(MAX_PAGE_SIZE, fittedRows)))
     }
 
@@ -71,6 +79,9 @@ export function Dashboard() {
   const [rosterOffset, setRosterOffset] = useState(0)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const filterToggleRef = useRef<HTMLButtonElement>(null)
+  const wheelGesture = useRef({ lastEvent: -Infinity, distance: 0, turnedPage: false })
+  const swipeStart = useRef<{ id: number; x: number; y: number } | null>(null)
+  const swipeDirection = useRef<-1 | 1 | null>(null)
   const { viewportRef, pageSize } = useRosterPageSize()
   const isAdmin = profile?.role === 'admin'
   const selecting = isAdmin && selectionMode
@@ -84,7 +95,7 @@ export function Dashboard() {
     () => [...new Set(
       students
         .filter((student) => grade === 'all' || student.grade_level === grade)
-        .map((student) => student.section),
+        .map((student) => formatClassSection(student.section)),
     )].sort((a, b) => a.localeCompare(b)),
     [grade, students],
   )
@@ -111,7 +122,7 @@ export function Dashboard() {
           || student.section.toLowerCase().includes(needle)
         const matchesStatus = status === 'all' || student.status === status
         const matchesGrade = grade === 'all' || student.grade_level === grade
-        const matchesSection = section === 'all' || student.section === section
+        const matchesSection = section === 'all' || formatClassSection(student.section) === section
         const matchesViolation = matchingCaseStudents == null || matchingCaseStudents.has(student.id)
         return matchesQuery && matchesStatus && matchesGrade && matchesSection && matchesViolation
       })
@@ -133,6 +144,65 @@ export function Dashboard() {
   const selectedOutsideFilters = selecting
     ? selected.length - filtered.filter((student) => selectedIds.has(student.id)).length
     : 0
+
+  useLayoutEffect(() => {
+    const direction = swipeDirection.current
+    swipeDirection.current = null
+    if (!direction || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const rows = viewportRef.current?.querySelectorAll('.roster-row') ?? []
+    const animations = Array.from(rows, (row) => row.animate([
+      { transform: `translateY(${direction * 20}px)`, opacity: 0.45 },
+      { transform: 'translateY(0)', opacity: 1 },
+    ], { duration: 200, easing: 'cubic-bezier(.2, .75, .3, 1)' }))
+    return () => animations.forEach((animation) => animation.cancel())
+  }, [currentPage, viewportRef])
+
+  function turnPage(direction: -1 | 1) {
+    const nextPage = currentPage + direction
+    if (nextPage >= 0 && nextPage < pageCount) {
+      swipeDirection.current = direction
+      setRosterOffset(nextPage * pageSize)
+    }
+  }
+
+  function onRosterWheel(event: WheelEvent<HTMLDivElement>) {
+    if (pageCount < 2 || event.ctrlKey || event.metaKey || event.shiftKey) return
+    const { deltaMode, deltaX, deltaY, timeStamp } = event
+    if (Math.abs(deltaY) <= Math.abs(deltaX)) return
+
+    const gesture = wheelGesture.current
+    // Let wheel momentum finish before accepting a new page turn.
+    if (timeStamp - gesture.lastEvent >= ROSTER_WHEEL_IDLE_MS) {
+      gesture.distance = 0
+      gesture.turnedPage = false
+    }
+    gesture.lastEvent = timeStamp
+    if (gesture.turnedPage) return
+
+    const pixelsPerUnit = deltaMode === window.WheelEvent.DOM_DELTA_PAGE ? event.currentTarget.clientHeight
+      : deltaMode === window.WheelEvent.DOM_DELTA_LINE ? 16 : 1
+    gesture.distance += deltaY * pixelsPerUnit
+    if (Math.abs(gesture.distance) < ROSTER_WHEEL_THRESHOLD) return
+    gesture.turnedPage = true
+    turnPage(gesture.distance > 0 ? 1 : -1)
+  }
+
+  function onRosterPointerDown(event: PointerEvent<HTMLDivElement>) {
+    if (event.pointerType !== 'touch') return
+    swipeStart.current = pageCount > 1 && event.isPrimary
+      ? { id: event.pointerId, x: event.clientX, y: event.clientY }
+      : null
+  }
+
+  function onRosterPointerUp(event: PointerEvent<HTMLDivElement>) {
+    const start = swipeStart.current
+    if (start?.id !== event.pointerId) return
+    swipeStart.current = null
+    const vertical = start.y - event.clientY
+    if (Math.abs(vertical) >= ROSTER_SWIPE_THRESHOLD && Math.abs(vertical) > Math.abs(start.x - event.clientX)) {
+      turnPage(vertical > 0 ? 1 : -1)
+    }
+  }
 
   function toggleSelected(studentId: string) {
     setSelectedIds((previous) => {
@@ -161,7 +231,7 @@ export function Dashboard() {
     <div className="page workspace-page students-page">
       <PageHeader
         title="Students"
-        lede="Find a student, review their guidance status, or add records to the school roster."
+        lede="Find a student, review their guidance status, or add a new record."
         actions={
           <>
             <button type="button" className="btn btn-ghost" onClick={() => void refresh()}>
@@ -191,7 +261,7 @@ export function Dashboard() {
         }
       />
       {error ? <Banner tone="error">{error}</Banner> : null}
-      <div className="roster-summary" aria-label="Roster summary">
+      <div className="roster-summary" aria-label="Student records summary">
         <SummaryCard label="Total students" value={students.length} detail="School records" loading={loading} />
         <SummaryCard label="Open guidance records" value={students.length - cleared} detail="Not yet cleared" loading={loading} />
         <SummaryCard label="Cleared students" value={cleared} detail="Current status" loading={loading} />
@@ -275,17 +345,23 @@ export function Dashboard() {
             <span className="roster-selection-count" aria-live="polite">
               {selected.length} selected{selectedOutsideFilters > 0 ? ` (${selectedOutsideFilters} outside current filters)` : ''}
             </span>
-            <button type="button" className="btn btn-ghost btn-small"
+            {/* <button type="button" className="btn btn-ghost btn-small"
               disabled={visible.length === 0 || visible.every((student) => selectedIds.has(student.id))}
               onClick={() => setSelectedIds((previous) => new Set([...previous, ...visible.map((student) => student.id)]))}
             >
               Select page
-            </button>
+            </button> */}
             <button type="button" className="btn btn-ghost btn-small"
               disabled={selected.length === students.length}
               onClick={() => setSelectedIds(new Set(students.map((student) => student.id)))}
             >
-              Select all {students.length} records
+              Select all
+            </button>
+            <button type="button" className="btn btn-ghost btn-small"
+              disabled={selected.length === 0}
+              onClick={() => setSelectedIds(new Set())}
+            >
+              Deselect all
             </button>
             <button type="button" className="btn btn-danger btn-small"
               disabled={selected.length === 0}
@@ -295,17 +371,24 @@ export function Dashboard() {
             </button>
           </div>
         ) : null}
-        <div className="roster-viewport" ref={viewportRef}>
-          {loading && filtered.length === 0 ? <p className="muted">Loading students…</p> : null}
-          {!loading && filtered.length === 0 ? (
-            <p className="muted">
-              {students.length === 0
-                ? 'No students yet. Add a record when a counselor opens a case.'
-                : 'No students match these filters.'}
-            </p>
+        <div
+          className="roster-viewport"
+          ref={viewportRef}
+          style={rosterSizing}
+          data-page-gestures={pageCount > 1 || undefined}
+          onWheel={onRosterWheel}
+          onPointerDown={onRosterPointerDown}
+          onPointerUp={onRosterPointerUp}
+          onPointerCancel={() => { swipeStart.current = null }}
+        >
+          {loading && filtered.length === 0 ? <LoadingStatus>Loading student records…</LoadingStatus> : null}
+          {!loading && !error && filtered.length === 0 ? (
+            students.length === 0
+              ? <EmptyState title="No students yet" description="Add a student or import student records from a class file." />
+              : <EmptyState title="No students match these filters" description="Try a different search or clear some filters." />
           ) : null}
           {filtered.length > 0 ? (
-            <div className={`roster${isAdmin ? ' roster-admin' : ''}`} role="table" aria-label="Student roster">
+            <div className={`roster${isAdmin ? ' roster-admin' : ''}`} role="table" aria-label="Student records">
               <div className="roster-head" role="row">
                 <span role="columnheader">Student</span>
                 <span role="columnheader">Grade</span>
@@ -366,10 +449,10 @@ export function Dashboard() {
             <span aria-live="polite">
               {first + 1}–{first + visible.length} of {filtered.length}
             </span>
-            <nav className="roster-page-controls" aria-label="Student roster pages">
-              <RosterPageButton direction="previous" disabled={currentPage === 0} onClick={() => setRosterOffset(first - pageSize)} />
+            <nav className="roster-page-controls" aria-label="Student records pagination">
+              <RosterPageButton direction="previous" disabled={currentPage === 0} onClick={() => turnPage(-1)} />
               <span className="roster-page-position">{currentPage + 1} / {pageCount}</span>
-              <RosterPageButton direction="next" disabled={currentPage === pageCount - 1} onClick={() => setRosterOffset(first + pageSize)} />
+              <RosterPageButton direction="next" disabled={currentPage === pageCount - 1} onClick={() => turnPage(1)} />
             </nav>
           </footer>
         ) : null}
@@ -470,7 +553,7 @@ function AddStudentDialog({
         full_name: formatStudentName(name),
         grade_level: requiredText(gradeLevel, 'Grade'),
         section: requiredText(section, 'Section'),
-        class_adviser: classAdviser.trim() || null,
+        class_adviser: formatClassAdviser(classAdviser),
         sex: requiredSex(sex),
         age: parseAge(age),
         emergency_contact_name: requiredLetters(contactName, 'Emergency contact'),
@@ -490,7 +573,7 @@ function AddStudentDialog({
     <Modal
       dialog={modal}
       title="Add student"
-      description="Create an individual record on the school roster."
+      description="Create a guidance record for one student."
       onSubmit={(event) => void onSubmit(event)}
       actions={
         <>
@@ -561,7 +644,7 @@ function AddStudentDialog({
       <Field label="Class adviser">
         <input value={classAdviser} onChange={(event) => setClassAdviser(event.target.value)} maxLength={240} />
       </Field>
-      <h3 className="modal-section-title">Emergency contact</h3>
+      <h3 className="modal-section-title">Emergency contact details</h3>
       <Field label="Emergency contact">
         <input
           value={contactName}
@@ -748,7 +831,7 @@ function ImportClassListDialog({
           </p>
           <p className="muted">Class adviser: {plan.classAdviser ?? 'Not recorded (INPUT DATA!E23 is blank).'}</p>
           {plan.alreadyRecorded > 0 ? (
-            <p className="muted">{plan.alreadyRecorded} already on this class roster were skipped.</p>
+            <p className="muted">Skipped {plan.alreadyRecorded} existing {plan.alreadyRecorded === 1 ? 'record' : 'records'} for this grade and section.</p>
           ) : null}
           {plan.repeatedInFile > 0 ? (
             <p className="muted">{plan.repeatedInFile} repeated names in the file were skipped.</p>
@@ -763,7 +846,7 @@ function ImportClassListDialog({
               ))}
             </ol>
           ) : (
-            <p className="muted">Everyone in this file is already on the roster for this grade and section.</p>
+            <p className="muted">Everyone in this file already has a record for this grade and section.</p>
           )}
           <p className="muted">
             Age and emergency contact are not in this file. Add those later on each student record.
@@ -823,7 +906,7 @@ function DeleteStudentsDialog({
       title={title}
       description={`This permanently removes the selected student ${records.length === 1 ? 'record' : 'records'}, including cases, sessions, and files.`}
       tone="danger"
-      size="compact"
+      size="wide"
       onSubmit={(event) => void onDelete(event)}
       actions={
         <>

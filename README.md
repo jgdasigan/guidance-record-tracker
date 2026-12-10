@@ -74,6 +74,6 @@ The waiver follows the same last step: preview, PDF, then print and/or attach.
 - **Reporting overview** — student counts, status shares, and violation-tag percentages by school year, grade, gender, and section.
 - **Year-end student list** — an Excel workbook grouped into grade-level sheets with student name, case, and year-end disposition.
 - **Student record** — the four sections, the status control, documents, and **Create form**.
-- **Ask Gia** — read-only summaries, student lookup, recent cases, action plans, session and document lists, and open alerts. Ask from a student record or include a student name. Gia uses the authenticated records API, sends nothing to an external model, and clears chat on refresh or sign-out.
+- **Ask Gia** — read-only student lookup and record summaries. Chats clear on refresh or sign-out. Optional [OpenRouter analysis and narrative drafting](docs/aws-deployment.md#enable-gia-analysis-and-ai-drafting) send only counts and status for analysis or staff-reviewed facts for drafting.
 - **Call slip, waiver, and good moral certificate** — opened from the student so the record is already chosen.
 - **Alerts** — parent-conference cases only, with acknowledge.

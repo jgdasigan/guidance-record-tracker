@@ -35,7 +35,7 @@ resource "aws_iam_role_policy" "records" {
   role = aws_iam_role.records.name
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Effect   = "Allow"
         Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
@@ -60,7 +60,11 @@ resource "aws_iam_role_policy" "records" {
           "${aws_s3_bucket.documents.arn}/staging/*"
         ]
       }
-    ]
+    ], var.openrouter_secret_arn == "" ? [] : [{
+      Effect   = "Allow"
+      Action   = ["secretsmanager:GetSecretValue"]
+      Resource = var.openrouter_secret_arn
+    }])
   })
 }
 
@@ -85,9 +89,12 @@ resource "aws_lambda_function" "records" {
 
   environment {
     variables = {
-      TABLE_NAME         = aws_dynamodb_table.records.name
-      BUCKET_NAME        = aws_s3_bucket.documents.bucket
-      MAX_DOCUMENT_BYTES = "10485760"
+      TABLE_NAME                  = aws_dynamodb_table.records.name
+      BUCKET_NAME                 = aws_s3_bucket.documents.bucket
+      MAX_DOCUMENT_BYTES          = "10485760"
+      OPENROUTER_SECRET_ARN       = var.openrouter_secret_arn
+      OPENROUTER_MODEL            = var.openrouter_model
+      OPENROUTER_REASONING_EFFORT = var.openrouter_reasoning_effort
     }
   }
 

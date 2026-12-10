@@ -1,12 +1,13 @@
 import { Link, useParams } from 'react-router-dom'
 import { DateInput } from '../components/DateInput.tsx'
 import { GeneratedDocument } from '../components/GeneratedDocument.tsx'
+import { LoadingStatus } from '../components/LoadingStatus.tsx'
 import { StudentBreadcrumbs } from '../components/StudentBreadcrumbs.tsx'
 import { Banner, Field, PageHeader } from '../components/ui.tsx'
-import { todayInputValue } from '../lib/format.ts'
+import { formatClassAdviser, todayInputValue } from '../lib/format.ts'
 import { schoolYearOf } from '../lib/overview.ts'
 import { useOffice } from '../office/OfficeContext.tsx'
-import { GOOD_MORAL_SCHOOL, renderGoodMoral, type GoodMoralPdfData } from '../pdf/goodMoral.ts'
+import { renderGoodMoral, type GoodMoralPdfData } from '../pdf/goodMoral.ts'
 
 const TITLE = 'Good Moral Certificate'
 
@@ -22,7 +23,7 @@ export function GoodMoralPage() {
   const { students, loading } = useOffice()
   const student = students.find((item) => item.id === studentId) ?? null
 
-  if (loading) return <p className="muted">Loading student…</p>
+  if (loading) return <LoadingStatus>Loading student records…</LoadingStatus>
   if (!student) {
     return (
       <div className="page">
@@ -36,7 +37,7 @@ export function GoodMoralPage() {
   return (
     <div className="page narrow student-document">
       <StudentBreadcrumbs student={student} documentTitle={TITLE} />
-      <PageHeader title={TITLE} lede={GOOD_MORAL_SCHOOL} />
+      <PageHeader title={TITLE} lede="Review the student’s details, then preview and save the certificate to their record." />
       {student.status === 'cleared' ? (
         <GeneratedDocument
           key={student.id}
@@ -49,7 +50,7 @@ export function GoodMoralPage() {
             gradeLevel: student.grade_level,
             schoolYear: schoolYearOf(`${issuedOn}T00:00:00`),
             issuedOn,
-            classAdviser: student.class_adviser ?? '',
+            classAdviser: formatClassAdviser(student.class_adviser) ?? '',
           }}
           renderPdf={renderGoodMoral}
           renderFields={(draft, update) => (

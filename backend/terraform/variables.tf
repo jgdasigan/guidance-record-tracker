@@ -101,3 +101,21 @@ variable "reserved_concurrency" {
     error_message = "Use -1 or a nonnegative integer."
   }
 }
+
+variable "openrouter_secret_arn" {
+  description = "Optional ARN of a Secrets Manager secret containing the OpenRouter API key as plain text."
+  type        = string
+  default     = ""
+}
+
+variable "openrouter_model" {
+  description = "OpenRouter chat model with a zero-data-retention provider."
+  type        = string
+  default     = "openai/gpt-4.1-mini"
+}
+
+variable "openrouter_reasoning_effort" {
+  description = "Optional reasoning effort supported by the configured model. An empty value uses the model default."
+  type        = string
+  default     = ""
+}

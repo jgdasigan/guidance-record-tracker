@@ -18,6 +18,33 @@ import type {
   ViolationType,
 } from './types.ts'
 
+function withRecordsVersionMessage<Result>(request: Promise<Result>, feature: string): Promise<Result> {
+  return request.catch((error: unknown) => {
+    if (error instanceof Error && error.message === 'Unknown action.') {
+      throw new Error(`The records service needs an update before it can ${feature}.`, { cause: error })
+    }
+    throw error
+  })
+}
+
+export type GiaAnalysisFocus = 'overview' | 'cases' | 'plans' | 'sessions' | 'documents' | 'alerts' | 'status'
+export type GiaAnalysisInput = { focus: GiaAnalysisFocus; metrics: Record<string, number> } & (
+  { scope: 'roster' } | { scope: 'record'; status: GuidanceStatus }
+)
+
+export function analyzeGia(input: GiaAnalysisInput, signal?: AbortSignal): Promise<{ text: string }> {
+  return withRecordsVersionMessage(recordsRequest('analyzeGia', { input }, signal), 'run Gia analysis')
+}
+
+export type NarrativeTarget = 'narrative' | 'what_happened' | 'how_happened' | 'people_present' | 'plan_goal' | 'session_notes'
+
+export function draftGuidanceNarrative(target: NarrativeTarget, notes: string, violations: ViolationType[], signal: AbortSignal): Promise<{ text: string }> {
+  return withRecordsVersionMessage(
+    recordsRequest('draftGuidanceNarrative', { input: { target, notes, violations } }, signal),
+    'generate AI drafts',
+  )
+}
+
 interface Page<T> {
   items: T[]
   cursor?: string
@@ -157,7 +184,10 @@ export async function fetchStudentDetail(studentId: string, signal?: AbortSignal
 }
 
 export function fetchIncidentReportDraft(studentId: string, caseId: string | null, signal?: AbortSignal): Promise<IncidentReportDraft> {
-  return recordsRequest('fetchIncidentReportDraft', { studentId, caseId }, signal)
+  return withRecordsVersionMessage(
+    recordsRequest('fetchIncidentReportDraft', { studentId, caseId }, signal),
+    'generate Incident Report previews',
+  )
 }
 
 interface CaseInput {
@@ -307,6 +337,12 @@ export async function uploadStudentFile({
       studentId,
       documentId: upload.id,
       input: { ...metadata, size: attachment.size },
+    }).catch((error: unknown) => {
+      if ((metadata.docType === 'good_moral_certificate' || metadata.docType === 'incident_report')
+        && error instanceof Error && error.message === 'Invalid document type.') {
+        throw new Error('The records service needs an update before it can save this document type.', { cause: error })
+      }
+      throw error
     })
     const form = new FormData()
     for (const [name, value] of Object.entries(fields)) form.append(name, value)

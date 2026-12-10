@@ -2,21 +2,27 @@ import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } 
 import { Link, useParams } from 'react-router-dom'
 import { DateInput } from '../components/DateInput.tsx'
 import { GeneratedDocument } from '../components/GeneratedDocument.tsx'
+import { LoadingStatus } from '../components/LoadingStatus.tsx'
+import { NarrativeDraftButton } from '../components/NarrativeDraftButton.tsx'
 import { StudentBreadcrumbs } from '../components/StudentBreadcrumbs.tsx'
 import { Banner, PageHeader } from '../components/ui.tsx'
 import { fetchIncidentReportDraft } from '../lib/api.ts'
 import { formatDateOnly, messageFrom } from '../lib/format.ts'
-import type { CaseMark, IncidentReportDraft, IncidentReportValues, Student } from '../lib/types.ts'
+import type { CaseMark, IncidentReportDraft, IncidentReportValues, Student, ViolationType } from '../lib/types.ts'
 import { useOffice } from '../office/OfficeContext.tsx'
 import { renderIncidentReport } from '../pdf/incidentReport.ts'
 
 const TITLE = 'Incident Report'
+const OTHER_CHECKLISTS: Partial<Record<string, string>> = {
+  other_action: 'actions',
+  other_attachment: 'attachments',
+}
 
 export function IncidentReportPage() {
   const { studentId } = useParams()
   const { students, caseMarks, loading } = useOffice()
   const student = students.find((item) => item.id === studentId)
-  if (loading) return <p className="muted">Loading student…</p>
+  if (loading) return <LoadingStatus>Loading student records…</LoadingStatus>
   if (!student) {
     return <div className="page"><p>This student is not in your records.</p><Link to="/students">Back to students</Link></div>
   }
@@ -74,7 +80,10 @@ function IncidentReport({ student, cases }: { student: Student; cases: CaseMark[
           initialPreview={generated.preview}
           initialError={generated.editError}
           renderPdf={(values) => renderIncidentReport(generated.draft, values)}
-          renderFields={(values, update) => <IncidentFields draft={generated.draft} values={values} update={update} />}
+          renderFields={(values, update) => (
+            <IncidentFields draft={generated.draft} values={values} update={update}
+              violations={cases.find((item) => item.id === generated.caseId)?.violations ?? []} />
+          )}
         />
       ) : (
         <form className="panel" onSubmit={(event) => void generate(event)}>
@@ -100,10 +109,11 @@ function IncidentReport({ student, cases }: { student: Student; cases: CaseMark[
   )
 }
 
-function IncidentFields({ draft, values, update }: {
+function IncidentFields({ draft, values, update, violations }: {
   draft: IncidentReportDraft
   values: IncidentReportValues
   update: (next: IncidentReportValues) => void
+  violations: ViolationType[]
 }) {
   const fieldPrefix = useId()
   return draft.sections.map((section) => (
@@ -134,27 +144,36 @@ function IncidentFields({ draft, values, update }: {
             </fieldset>
           )
         }
-        if (field.key === 'other_action' && !values.actions?.includes('other')) return null
-        if (field.key === 'other_attachment' && !values.attachments?.includes('other')) return null
         const text = typeof value === 'string' ? value : ''
+        const changeText = (next: string) => {
+          const updated = { ...values, [field.key]: next }
+          const checklistKey = OTHER_CHECKLISTS[field.key]
+          if (checklistKey && next.trim()) {
+            const checked = values[checklistKey]
+            if (!Array.isArray(checked) || !checked.includes('other')) {
+              updated[checklistKey] = [...(Array.isArray(checked) ? checked : []), 'other']
+            }
+          }
+          update(updated)
+        }
         if (field.kind === 'date') {
-          return (
-            <DateInput key={field.key} label={field.label} value={text}
-              onValueChange={(next) => update({ ...values, [field.key]: next })} />
-          )
+          return <DateInput key={field.key} label={field.label} value={text} onValueChange={changeText} />
         }
         const id = `${fieldPrefix}-${field.key}`
         const control = {
           id,
           value: text,
-          onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => (
-            update({ ...values, [field.key]: event.target.value })
-          ),
+          onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => changeText(event.target.value),
         }
+        const draftTarget = field.key === 'what_happened' || field.key === 'how_happened' || field.key === 'people_present'
+          ? field.key : undefined
+        const incidentFacts = typeof values.what_happened === 'string' ? values.what_happened : ''
         return (
           <div className="field" key={field.key}>
             <label htmlFor={id}><span>{field.label}</span></label>
             {field.kind === 'textarea' ? <textarea {...control} rows={3} /> : <input {...control} />}
+            {draftTarget ? <NarrativeDraftButton target={draftTarget} facts={text.trim() || incidentFacts}
+              violations={violations} onApply={changeText} /> : null}
           </div>
         )
       })}

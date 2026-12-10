@@ -13,7 +13,12 @@ const draft = {
     { key: 'what_happened', label: 'What happened?', kind: 'textarea' },
     { key: 'actions', label: 'Actions taken', kind: 'checklist' },
     { key: 'other_action', label: 'Other action', kind: 'text' },
+    { key: 'attachments', label: 'Documents included', kind: 'checklist' },
+    { key: 'other_attachment', label: 'Other supporting document', kind: 'text' },
     { key: 'prepared_by', label: 'Prepared by', kind: 'text' },
+    { key: 'preparer_signature', label: 'Preparer signature', kind: 'text' },
+    { key: 'reviewer_signature', label: 'Reviewer signature', kind: 'text' },
+    { key: 'acknowledger_signature', label: 'School head signature', kind: 'text' },
   ] }],
 }
 
@@ -36,6 +41,9 @@ test('preserves the Filipino template and overlays the student, narrative, and p
     student_name: 'María de la Cruz',
     what_happened: 'Reported near the courtyard.',
     prepared_by: 'Ana P. Niño',
+    preparer_signature: 'Ana Niño',
+    reviewer_signature: 'Maria Santos',
+    acknowledger_signature: 'Juan Cruz',
     other_action: 'Unchecked action must not print',
   }, async (pdf) => {
     assert.equal(pdf.numPages, 1)
@@ -49,6 +57,9 @@ test('preserves the Filipino template and overlays the student, narrative, and p
       ['María de la Cruz', 52.25, 209, 215.15],
       ['Reported near the courtyard.', 46.85, 481.97, 347.25],
       ['Ana P. Niño', 52.25, 176.35, 690],
+      ['Ana Niño', 52.25, 176.35, 710],
+      ['Maria Santos', 219.83, 343.92, 715],
+      ['Juan Cruz', 387.4, 511.5, 715],
     ]) {
       const field = items.find((item) => item.str === value)
       assert.ok(field, `${value} should be on the form`)
@@ -58,17 +69,23 @@ test('preserves the Filipino template and overlays the student, narrative, and p
   })
 })
 
-test('marks only selected checkboxes and fills the selected other action', async () => {
+test('marks only selected checkboxes and fills both selected other entries', async () => {
   async function strokes(pdf) {
     const page = await pdf.getPage(1)
     const { fnArray, argsArray } = await page.getOperatorList()
     return fnArray.filter((op, index) => op === OPS.stroke || (op === OPS.constructPath && argsArray[index][0] === OPS.stroke)).length
   }
   const blank = await inspect({}, strokes)
-  await inspect({ actions: ['first_aid', 'other'], other_action: 'Consulted nurse' }, async (pdf) => {
-    assert.equal(await strokes(pdf), blank + 4)
+  await inspect({
+    actions: ['first_aid', 'other'],
+    other_action: 'Consulted nurse',
+    attachments: ['other'],
+    other_attachment: 'Case notes',
+  }, async (pdf) => {
+    assert.equal(await strokes(pdf), blank + 6)
     const { items } = await (await pdf.getPage(1)).getTextContent()
     assert.ok(items.some((item) => item.str === 'Consulted nurse'))
+    assert.ok(items.some((item) => item.str === 'Case notes'))
   })
 })
 

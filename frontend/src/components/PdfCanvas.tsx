@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 
-export function PdfCanvas({ source }: { source: Blob | string }) {
+export function PdfCanvas({ source, onReadyChange }: { source: Blob | string; onReadyChange?: (ready: boolean) => void }) {
   const pagesRef = useRef<HTMLDivElement>(null)
-  const [message, setMessage] = useState('Preparing preview…')
-  const [failed, setFailed] = useState(false)
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
 
   useEffect(() => {
     const pages = pagesRef.current
@@ -14,8 +13,8 @@ export function PdfCanvas({ source }: { source: Blob | string }) {
     let cancelRender: (() => void) | null = null
     let destroyLoading: (() => void) | null = null
     pages.replaceChildren()
-    setFailed(false)
-    setMessage('Preparing preview…')
+    setStatus('loading')
+    onReadyChange?.(false)
 
     void (async () => {
       try {
@@ -50,11 +49,15 @@ export function PdfCanvas({ source }: { source: Blob | string }) {
           cancelRender = null
         }
 
-        if (!cancelled) setMessage('')
+        if (!cancelled) {
+          setStatus('ready')
+          onReadyChange?.(true)
+        }
       } catch {
-        if (cancelled) return
-        setFailed(true)
-        setMessage('Could not show this PDF. Close the preview and open it again to retry.')
+        if (!cancelled) {
+          pages.replaceChildren()
+          setStatus('error')
+        }
       }
     })()
 
@@ -64,12 +67,17 @@ export function PdfCanvas({ source }: { source: Blob | string }) {
       destroyLoading?.()
       pages.replaceChildren()
     }
-  }, [source])
+  }, [source, onReadyChange])
 
   return (
     <div className="pdf-preview">
-      {message ? <p className={failed ? 'banner banner-error' : 'muted'}>{message}</p> : null}
-      <div ref={pagesRef} className="pdf-pages" />
+      {status === 'loading' ? (
+        <p className="pdf-preview-status" role="status"><span className="pdf-preview-spinner" aria-hidden="true" />Preparing preview…</p>
+      ) : null}
+      {status === 'error' ? (
+        <p className="banner banner-error" role="alert">Could not show this PDF. Reopen or regenerate the preview to retry.</p>
+      ) : null}
+      <div ref={pagesRef} className="pdf-pages" aria-busy={status === 'loading'} />
     </div>
   )
 }

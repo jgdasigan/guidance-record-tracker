@@ -94,6 +94,25 @@ export function optionalText(value: string): string | null {
   return trimmed || null
 }
 
+export function capitalizeInitial(value: string): string {
+  return value.replace(/\p{L}/u, (letter) => letter.toUpperCase())
+}
+
+export function formatClassSection(value: string): string {
+  return value === value.toUpperCase() ? capitalizeInitial(value.toLowerCase()) : value
+}
+
+const lowercaseNameParticles = new Set(['de', 'del', 'dela', 'la', 'las', 'los'])
+
+export function formatClassAdviser(value: string | null | undefined): string | null {
+  const adviser = value?.trim()
+  if (!adviser) return null
+  const name = adviser === adviser.toUpperCase() ? adviser.toLowerCase() : adviser
+  return name.replace(/\p{L}[\p{L}\p{M}]*/gu, (part, offset: number) =>
+    offset > 0 && lowercaseNameParticles.has(part) ? part : capitalizeInitial(part),
+  )
+}
+
 // Letters plus the punctuation real names use: spaces (Dela Cruz), hyphens
 // (Ann-Marie), apostrophes (O'Brien), and periods (a middle initial like "D.").
 // The trailing \.? also covers a bare initial ("D.") with nothing after the dot.

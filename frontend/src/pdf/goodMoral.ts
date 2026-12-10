@@ -1,7 +1,5 @@
 import { PDFDocument, StandardFonts, type PDFFont, type PDFPage } from 'pdf-lib'
 
-export const GOOD_MORAL_SCHOOL = 'Napindan Integrated School'
-
 export interface GoodMoralPdfData {
   studentName: string
   gradeLevel: string

@@ -1,4 +1,5 @@
 import { read, type CellObject, type WorkBook, type WorkSheet } from 'xlsx'
+import { capitalizeInitial, formatClassAdviser, formatClassSection } from './format.ts'
 import { formatStudentName, parseRosterName, rosterDisplayName } from './studentName.ts'
 import type { StudentNameParts, StudentSex } from './types.ts'
 
@@ -53,11 +54,12 @@ export function parseClassRecord(data: ArrayBuffer, fileName: string): ClassRost
 
   const sheet = inputSheet(workbook, extension)
   const gradeLevel = cellText(sheet, GRADE_CELL)
-  const section = cellText(sheet, SECTION_CELL)
-  const classAdviser = cellText(sheet, ADVISER_CELL) || null
+  const sectionText = cellText(sheet, SECTION_CELL)
+  const classAdviser = formatClassAdviser(cellText(sheet, ADVISER_CELL))
   if (!gradeLevel) throw new Error('Grade level is empty (cell E25 on INPUT DATA).')
-  if (!section) throw new Error('Section is empty (cell E26 on INPUT DATA).')
+  if (!sectionText) throw new Error('Section is empty (cell E26 on INPUT DATA).')
 
+  const section = formatClassSection(sectionText)
   const learners = [
     ...columnLearners(sheet, MALE_NAME_COLUMN, 'male'),
     ...columnLearners(sheet, FEMALE_NAME_COLUMN, 'female'),
@@ -121,10 +123,26 @@ function columnLearners(sheet: WorkSheet, column: string, sex: StudentSex): Clas
   for (let row = NAME_FIRST_ROW; row <= NAME_LAST_ROW; row += 1) {
     const name = cellText(sheet, `${column}${row}`)
     if (!name) continue
-    const nameParts = parseRosterName(name)
-    learners.push(nameParts ? { name: formatStudentName(nameParts), nameParts, sex } : { name, sex })
+    const parsed = parseRosterName(name)
+    if (!parsed) {
+      learners.push({ name: normalizeImportedName(name), sex })
+      continue
+    }
+
+    const nameParts = {
+      last_name: normalizeImportedName(parsed.last_name),
+      first_name: normalizeImportedName(parsed.first_name),
+      middle_name: parsed.middle_name ? normalizeImportedName(parsed.middle_name) : null,
+    }
+    learners.push({ name: formatStudentName(nameParts), nameParts, sex })
   }
   return learners
+}
+
+function normalizeImportedName(value: string): string {
+  // Keep existing spellings like McDonald while fixing all-capital name parts from the workbook.
+  if (value !== value.toUpperCase()) return value
+  return value.toLowerCase().replace(/\p{L}[\p{L}\p{M}]*/gu, capitalizeInitial)
 }
 
 function cellText(sheet: WorkSheet, address: string): string {

@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../auth/AuthContext.tsx'
+import { LoadingStatus } from '../components/LoadingStatus.tsx'
 import { Modal, useModal } from '../components/Modal.tsx'
-import { Banner, Field, PageHeader } from '../components/ui.tsx'
+import { Banner, EmptyState, Field, PageHeader } from '../components/ui.tsx'
 import { downloadPdf } from '../lib/files.ts'
-import { messageFrom, todayInputValue } from '../lib/format.ts'
+import { formatClassSection, messageFrom, todayInputValue } from '../lib/format.ts'
 import {
   optionLabel,
   SEX_OPTIONS,
@@ -101,7 +102,7 @@ export function OverviewPage() {
       section: 'all',
       caseHistory,
     })
-    return [...new Set(pool.map((student) => student.section))].sort((a, b) => a.localeCompare(b))
+    return [...new Set(pool.map((student) => formatClassSection(student.section)))].sort((a, b) => a.localeCompare(b))
   }, [caseHistory, caseIndex, grade, sex, students, year])
 
   useEffect(() => {
@@ -244,7 +245,7 @@ export function OverviewPage() {
       />
       {error ? <Banner tone="error">{error}</Banner> : null}
       {reportError ? <Banner tone="error">{reportError}</Banner> : null}
-      {loading ? <p className="muted">Loading records…</p> : (
+      {loading ? <LoadingStatus>Loading records…</LoadingStatus> : (
         <>
           <div className="overview-top">
             <div className="overview-selects">
@@ -279,37 +280,33 @@ export function OverviewPage() {
               </article>
             ))}
           </section>
-          <section className="chart-card">
+          <section className="chart-card distribution-card">
             <div className="chart-head">
               <h2>{focusLabel}</h2>
               <div className="overview-filters">
-                <Field label="Gender">
-                  <select value={sex} onChange={(event) => setSex(event.target.value as SexFilter)}>
-                    <option value="all">All</option>
-                    {SEX_OPTIONS.map((option) => (
-                      <option key={option.value} value={option.value}>{option.label}</option>
-                    ))}
-                  </select>
-                </Field>
-                <Field label="Section">
-                  <select value={section} onChange={(event) => setSection(event.target.value)}>
-                    <option value="all">All sections</option>
-                    {sectionOptions.map((item) => <option key={item} value={item}>{item}</option>)}
-                  </select>
-                </Field>
-                <Field label="Case history">
-                  <select value={caseHistory} onChange={(event) => setCaseHistory(event.target.value as CaseFilter)}>
-                    {CASE_FILTERS.map((option) => (
-                      <option key={option.value} value={option.value}>{option.label}</option>
-                    ))}
-                  </select>
-                </Field>
+                <ChartFilter<SexFilter>
+                  label="Gender"
+                  value={sex}
+                  options={[{ value: 'all', label: 'All' }, ...SEX_OPTIONS]}
+                  onChange={setSex}
+                />
+                <ChartFilter
+                  label="Section"
+                  value={section}
+                  options={[{ value: 'all', label: 'All sections' }, ...sectionOptions.map((label) => ({ value: label, label }))]}
+                  onChange={setSection}
+                />
+                <ChartFilter label="Case history" value={caseHistory} options={CASE_FILTERS} onChange={setCaseHistory} />
               </div>
-              <p className="muted chart-count">{filtered.length} students</p>
+              <p className="muted chart-count">{filtered.length} {filtered.length === 1 ? 'student' : 'students'}</p>
             </div>
-            {filtered.length === 0 ? <p className="muted">No students match these filters.</p> : (
+            {filtered.length > 0 ? (
               <ShareChart slices={chart} />
-            )}
+            ) : !error ? (
+              students.length === 0
+                ? <EmptyState showIcon={false} title="No student records yet" description="Add student records to see the breakdown here." />
+                : <EmptyState showIcon={false} title="No students match these filters" description="Adjust the dashboard filters to see a breakdown." />
+            ) : null}
             {sections.length > 1 ? (
               <>
                 <h3>Sections in grade {grade}</h3>
@@ -324,11 +321,13 @@ export function OverviewPage() {
                 <p className="muted">Percent of all selected violation tags in this view.</p>
               </div>
             </div>
-            {violations.length === 0 ? (
-              <p className="muted">No case violations match these filters.</p>
-            ) : (
+            {violations.length > 0 ? (
               <ShareBars slices={colorShares(violations)} />
-            )}
+            ) : !error ? (
+              marks.length === 0
+                ? <EmptyState showIcon={false} title="No case violations yet" description="Violations will appear here as they are recorded in student cases." />
+                : <EmptyState showIcon={false} title="No case violations match these filters" description="Try a different school year or student filter." />
+            ) : null}
           </section>
         </>
       )}
@@ -348,6 +347,23 @@ export function OverviewPage() {
   )
 }
 
+function ChartFilter<T extends string>({ label, value, options, onChange }: {
+  label: string
+  value: T
+  options: { value: T; label: string }[]
+  onChange: (value: T) => void
+}) {
+  const selectedLabel = (options.find((option) => option.value === value) ?? options[0])?.label
+  return (
+    <Field label={label}>
+      <select value={value} title={selectedLabel} onChange={(event) => onChange(event.target.value as T)}>
+        <button type="button" className="overview-filter-value">{selectedLabel}</button>
+        {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>
+    </Field>
+  )
+}
+
 function studentsMatchingReportFilters(
   students: Student[],
   caseIndex: CaseIndex,
@@ -356,7 +372,7 @@ function studentsMatchingReportFilters(
 ): Student[] {
   return students.filter((student) => {
     if (filters.grade !== 'all' && student.grade_level !== filters.grade) return false
-    if (filters.section !== 'all' && student.section !== filters.section) return false
+    if (filters.section !== 'all' && formatClassSection(student.section) !== filters.section) return false
     if (filters.sex !== 'all' && student.sex !== filters.sex) return false
     if (filters.status !== 'all' && student.status !== filters.status) return false
     if (filters.violations.length === 0) return true
@@ -395,7 +411,7 @@ function ReportFilterDialog({
     () => [...new Set(
       students
         .filter((student) => filters.grade === 'all' || student.grade_level === filters.grade)
-        .map((student) => student.section),
+        .map((student) => formatClassSection(student.section)),
     )].sort((a, b) => a.localeCompare(b)),
     [filters.grade, students],
   )
@@ -443,7 +459,7 @@ function ReportFilterDialog({
               const validSections = new Set(
                 students
                   .filter((student) => nextGrade === 'all' || student.grade_level === nextGrade)
-                  .map((student) => student.section),
+                  .map((student) => formatClassSection(student.section)),
               )
               setFilters((current) => ({
                 ...current,

@@ -65,11 +65,14 @@ SCHEMA = (
     ]},
     {"title": "Sign-off details", "fields": [
         field("prepared_by", "Prepared by"),
+        field("preparer_signature", "Preparer's typed signature (optional)"),
         field("preparer_role", "Preparer's position"),
         field("prepared_on", "Date prepared", "date"),
         field("reviewed_by", "Guidance officer who reviewed the report"),
+        field("reviewer_signature", "Reviewer's typed signature (optional)"),
         field("reviewed_on", "Date reviewed", "date"),
         field("acknowledged_by", "School head who acknowledged the report"),
+        field("acknowledger_signature", "School head's typed signature (optional)"),
         field("acknowledged_on", "Date acknowledged", "date"),
     ]},
 )

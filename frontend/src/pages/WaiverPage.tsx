@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { StudentBreadcrumbs } from '../components/StudentBreadcrumbs.tsx'
 import { useAuth } from '../auth/AuthContext.tsx'
+import { LoadingStatus } from '../components/LoadingStatus.tsx'
 import { PdfResult } from '../components/PdfResult.tsx'
 import { Banner, Field, PageHeader } from '../components/ui.tsx'
 import { insertWaiver, updateWaiver, uploadStudentFile } from '../lib/api.ts'
@@ -36,7 +37,7 @@ export function WaiverPage() {
   const formKey = `${guardianName}|${purpose}`
   const previewFresh = blob != null && previewKey === formKey
 
-  if (loading) return <p className="muted">Loading student…</p>
+  if (loading) return <LoadingStatus>Loading student records…</LoadingStatus>
   if (!student || !profile) {
     return (
       <div className="page">

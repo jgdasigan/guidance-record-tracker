@@ -22,11 +22,13 @@ function context(overrides = {}) {
   }
 }
 
-test('reports roster totals and school-wide alerts from the supplied data', async () => {
-  const roster = await answerGiaQuestion('Summarize the student roster', context())
-  assert.equal(roster.text, '2 students in the roster.')
-  assert.ok(roster.items.includes('Cleared: 1'))
-  assert.ok(roster.links.some(({ to }) => to === '/dashboard'))
+test('reports student record totals and school-wide alerts from the supplied data', async () => {
+  const summary = await answerGiaQuestion('Summarize the student records', context())
+  assert.equal(summary.title, 'Student records summary')
+  assert.equal(summary.text, '2 student records.')
+  assert.ok(summary.items.includes('Cleared: 1'))
+  assert.ok(summary.links.some(({ to }) => to === '/dashboard'))
+  assert.deepEqual(await answerGiaQuestion('Summarize the student roster', context()), summary)
   const alerts = await answerGiaQuestion('Show school-wide open alerts', context({ activeStudentId: ben.id }))
   assert.deepEqual(alerts.items, ['Ana Dela Cruz: Parent conference requested.'])
 })
@@ -51,7 +53,7 @@ test('uses the open route for this student and the last answer for pronouns', as
 
 test('does not silently use the open record when a named student is unmatched', async () => {
   const answer = await answerGiaQuestion('Show recent cases for Unknown Student', context({ activeStudentId: ana.id }))
-  assert.match(answer.text, /couldn’t match/)
+  assert.match(answer.text, /couldn’t find that student in the records/)
   assert.equal(answer.studentId, undefined)
 })
 
@@ -74,4 +76,40 @@ test('requires a record context before loading student detail', async () => {
   const answer = await answerGiaQuestion('Summarize this student', context())
   assert.match(answer.text, /Open a student record/)
   assert.deepEqual(answer.links.map(({ to }) => to), ['/students'])
+})
+
+test('the student records analysis prompt does not reuse the previous student', async () => {
+  const answer = await answerGiaQuestion('Analyze the student records', context({
+    previousStudentId: ana.id,
+    analyze: async (input) => {
+      assert.deepEqual(input, {
+        scope: 'roster',
+        focus: 'overview',
+        metrics: { cleared: 1, under_assessment: 0, for_counseling: 1, for_recommendation: 0, open_alerts: 1 },
+      })
+      return { text: 'Review the open alert.' }
+    },
+  }))
+  assert.equal(answer.text, 'Review the open alert.')
+  assert.ok(answer.items.includes('Cleared: 1'))
+  assert.ok(answer.links.some(({ to }) => to === '/dashboard'))
+})
+
+test('analyzes a record using just counts and status and preserves the local answer on failure', async () => {
+  const answer = await answerGiaQuestion('Analyze cases in the student records for Ana Dela Cruz', context({
+    loadDetail: async (id) => {
+      assert.equal(id, ana.id)
+      return { ...emptyDetail, cases: [{ ...caseNote, narrative: 'Private case notes.' }] }
+    },
+    analyze: async (input) => {
+      assert.deepEqual(input, {
+        scope: 'record', focus: 'cases', status: 'cleared',
+        metrics: { cases: 1, active_plans: 0, sessions: 0, documents: 0, open_alerts: 1 },
+      })
+      throw new Error('Analysis unavailable.')
+    },
+  }))
+  assert.equal(answer.text, 'Analysis unavailable.')
+  assert.ok(answer.items.includes('Cases: 1'))
+  assert.equal(answer.links[0].to, '/students/ana')
 })

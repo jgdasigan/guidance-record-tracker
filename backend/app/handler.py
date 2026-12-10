@@ -69,8 +69,11 @@ class Staff:
         return self.store.get("profiles", self.id)
 
     def name(self, refresh=False):
-        if self.cached and not refresh:
-            return self.cached["full_name"]
+        return self.profile(refresh)["full_name"]
+
+    def profile(self, refresh=False):
+        if self.cached and not refresh and "first_last_name" in self.cached:
+            return self.cached
         _, separator, token = self.token.partition(" ")
         if not separator or not token:
             raise RequestError(401, "Please sign in again.")
@@ -80,17 +83,22 @@ class Staff:
             if error.response["Error"]["Code"] in ("NotAuthorizedException", "UserNotFoundException", "UserNotConfirmedException"):
                 raise RequestError(401, "Please sign in again.") from None
             raise
-        attributes = {item["Name"]: item["Value"] for item in user["UserAttributes"]}
-        value = attributes.get("name") or attributes.get("email") or self.fallback_name
-        if not self.cached or self.cached["full_name"] != value:
-            saved = record("profiles", self.id, {"full_name": value})
+        attributes = {item["Name"]: item["Value"].strip() for item in user["UserAttributes"]}
+        first, last = attributes.get("given_name"), attributes.get("family_name")
+        first_last_name = f"{first} {last}" if first and last else None
+        fields = {
+            "first_last_name": first_last_name,
+            "full_name": attributes.get("name") or first_last_name or attributes.get("email") or self.fallback_name,
+        }
+        if not self.cached or any(key not in self.cached or self.cached[key] != value for key, value in fields.items()):
+            saved = record("profiles", self.id, fields)
             try:
                 self.store.commit(self.store.put(saved, self.cached))
             except ClientError as error:
                 if error.response["Error"]["Code"] not in CONFLICTS:
                     raise
             self.cached = saved
-        return value
+        return self.cached
 
 
 def parse_body(event):

@@ -24,13 +24,16 @@ const FIELDS: Record<string, Slots> = {
   action_details: [46.85, 481.97, 530.77, 543.4],
   recommendations: [46.85, 481.97, 575.2, 587.83, 600.42],
   other_attachment: [426, 482.25, 645.47],
-  // Names are printed above the signature lines, leaving room for handwritten signatures.
+  // Keep the signature lines available for handwriting when no signature is entered.
   prepared_by: [52.25, 176.35, 691],
+  preparer_signature: [52.25, 176.35, 711],
   preparer_role: [103, 180.55, 731.93],
   prepared_on: [80, 154.27, 742.72],
   reviewed_by: [219.83, 343.92, 691],
+  reviewer_signature: [219.83, 343.92, 716],
   reviewed_on: [247, 321.85, 737.33],
   acknowledged_by: [387.4, 511.5, 691],
+  acknowledger_signature: [387.4, 511.5, 716],
   acknowledged_on: [415, 489.42, 737.33],
 }
 

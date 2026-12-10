@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { StudentBreadcrumbs } from '../components/StudentBreadcrumbs.tsx'
 import { useAuth } from '../auth/AuthContext.tsx'
 import { DateInput } from '../components/DateInput.tsx'
+import { LoadingStatus } from '../components/LoadingStatus.tsx'
 import { PdfResult } from '../components/PdfResult.tsx'
 import { Banner, Field, PageHeader } from '../components/ui.tsx'
 import { insertCallSlip, updateCallSlip, uploadStudentFile } from '../lib/api.ts'
@@ -38,7 +39,7 @@ export function CallSlipPage() {
   const formKey = `${scheduledLocal}|${guardianName}|${reason}`
   const previewFresh = blob != null && previewKey === formKey
 
-  if (loading) return <p className="muted">Loading student…</p>
+  if (loading) return <LoadingStatus>Loading student records…</LoadingStatus>
   if (!student || !profile) {
     return (
       <div className="page">

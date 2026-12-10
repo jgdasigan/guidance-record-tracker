@@ -1,5 +1,6 @@
 import { lazy, Suspense, useId, useRef, useState, type InputHTMLAttributes } from 'react'
 import 'react-day-picker/style.css'
+import { LoadingStatus } from './LoadingStatus.tsx'
 
 const DayPicker = lazy(() => import('react-day-picker').then(({ DayPicker }) => ({ default: DayPicker })))
 
@@ -91,7 +92,7 @@ export function DateInput({ label, value, onValueChange, withTime = false, ...pr
         >
           {isOpen ? (
             <>
-              <Suspense fallback={<p className="muted" role="status">Loading calendar…</p>}>
+              <Suspense fallback={<LoadingStatus>Loading calendar…</LoadingStatus>}>
                 <DayPicker
                   mode="single"
                   autoFocus

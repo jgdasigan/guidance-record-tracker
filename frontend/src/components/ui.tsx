@@ -21,6 +21,27 @@ export function Banner({
   )
 }
 
+export function EmptyState({ title, description, showIcon = true }: {
+  title: string
+  description: string
+  showIcon?: boolean
+}) {
+  return (
+    <div className="empty-state">
+      <div className="empty-state-copy">
+        {showIcon ? (
+          <svg viewBox="0 0 96 80" fill="none" stroke="currentColor" strokeWidth="2.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M13 4h70a10 10 0 0 1 10 10v35a10 10 0 0 1-10 10H63a4 4 0 0 0-4 4v12a2 2 0 0 1-3.4 1.4L39 59H13A10 10 0 0 1 3 49V14A10 10 0 0 1 13 4Z" />
+            <path d="m38 21.5 20 20m0-20-20 20" />
+          </svg>
+        ) : null}
+        <strong>{title}</strong>
+        <p>{description}</p>
+      </div>
+    </div>
+  )
+}
+
 export function Field({
   label,
   children,
@@ -192,6 +213,7 @@ function PendingThumb({ file, onRemove }: { file: File; onRemove: () => void }) 
       <FileThumb
         name={file.name}
         previewUrl={image ? url : null}
+        pdf={pdf}
         onOpen={() => setOpen(true)}
         onRemove={onRemove}
       />
@@ -210,18 +232,28 @@ function PendingThumb({ file, onRemove }: { file: File; onRemove: () => void }) 
 export function FileThumb({
   name,
   previewUrl,
+  pdf,
   onOpen,
   onRemove,
 }: {
   name: string
   previewUrl: string | null
+  pdf: boolean
   onOpen: () => void
   onRemove?: () => void
 }) {
   return (
     <div className="thumb">
-      <button type="button" className="thumb-open" onClick={onOpen} aria-label={`Open ${name}`}>
-        {previewUrl ? <img src={previewUrl} alt={name} /> : <span className="thumb-label">{name}</span>}
+      <button type="button" className="thumb-open" onClick={onOpen} aria-label={`Open ${name}`} title={name}>
+        {previewUrl ? <img src={previewUrl} alt="" /> : (
+          <svg className="thumb-icon" viewBox="0 0 32 36" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M8 3h11l7 7v21a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" />
+            <path d="M19 3v7h7" />
+            {pdf
+              ? <text x="16" y="24" fill="currentColor" stroke="none" textAnchor="middle" fontSize="7" fontWeight="750">PDF</text>
+              : <path d="M11 18h10m-10 5h10" />}
+          </svg>
+        )}
       </button>
       {onRemove ? (
         <button type="button" className="thumb-remove" aria-label={`Remove ${name}`} onClick={onRemove}>
@@ -244,6 +276,7 @@ export function FileViewer({
   onClose: () => void
 }) {
   const modal = useModal(onClose)
+  const [readyToPrint, setReadyToPrint] = useState(false)
 
   return (
     <Modal
@@ -251,11 +284,11 @@ export function FileViewer({
       title={name}
       size={kind === 'file' ? 'compact' : 'viewer'}
       actions={kind !== 'file'
-        ? <button type="button" className="btn btn-primary" onClick={() => window.print()}>Print</button>
+        ? <button type="button" className="btn btn-primary" disabled={!readyToPrint} onClick={() => window.print()}>Print</button>
         : <a className="btn btn-primary" href={url} download={name} rel="noreferrer">Download</a>}
     >
-      {kind === 'image' ? <img src={url} alt={name} /> : null}
-      {kind === 'pdf' ? <PdfCanvas source={url} /> : null}
+      {kind === 'image' ? <img src={url} alt={name} onLoad={() => setReadyToPrint(true)} /> : null}
+      {kind === 'pdf' ? <PdfCanvas source={url} onReadyChange={setReadyToPrint} /> : null}
       {kind === 'file' ? <p className="muted">This file can be kept with the record. It does not preview here.</p> : null}
     </Modal>
   )
@@ -330,6 +363,7 @@ export function SavedFiles({
             name={file.title}
             createdAt={file.created_at}
             previewUrl={isImagePath(file.storage_path) ? urls[file.storage_path] ?? null : null}
+            pdf={isPdfPath(file.storage_path)}
             onOpen={() => void openFile(file)}
             onRemove={onRemove ? () => onRemove(file.id, file.storage_path).catch((caught) => setError(messageFrom(caught))) : undefined}
           />
@@ -352,12 +386,14 @@ function SavedThumb({
   name,
   createdAt,
   previewUrl,
+  pdf,
   onOpen,
   onRemove,
 }: {
   name: string
   createdAt?: string
   previewUrl: string | null
+  pdf: boolean
   onOpen: () => void
   onRemove?: () => void
 }) {
@@ -366,6 +402,7 @@ function SavedThumb({
     <FileThumb
       name={name}
       previewUrl={previewUrl}
+      pdf={pdf}
       onOpen={onOpen}
       onRemove={onRemove && (createdAt ? open : true) ? onRemove : undefined}
     />

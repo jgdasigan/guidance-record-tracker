@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Banner, PageHeader } from '../components/ui.tsx'
+import { LoadingStatus } from '../components/LoadingStatus.tsx'
+import { Banner, EmptyState, PageHeader } from '../components/ui.tsx'
 import { acknowledgeAlert } from '../lib/api.ts'
 import { formatTimestamp, messageFrom } from '../lib/format.ts'
 import { useOffice } from '../office/OfficeContext.tsx'
@@ -11,7 +12,7 @@ export function AlertsPage() {
   const acknowledged = alerts.filter((alert) => alert.acknowledged_at != null)
 
   return (
-    <div className="page workspace-page">
+    <div className="page workspace-page alerts-page">
       <PageHeader
         title="Alerts"
         lede="Review and acknowledge parent conference alerts from student case records."
@@ -23,16 +24,10 @@ export function AlertsPage() {
           Open alerts
           {!loading ? <span className="alert-count">{openAlerts.length}</span> : null}
         </h2>
-        {loading ? <p className="muted">Loading alerts…</p> : openAlerts.length > 0 ? (
+        {loading ? <LoadingStatus>Loading alerts…</LoadingStatus> : openAlerts.length > 0 ? (
           <AlertList alerts={openAlerts} />
         ) : !error ? (
-          <div className="alert-empty">
-            <AlertIcon confirmed />
-            <div>
-              <strong>No open alerts</strong>
-              <p className="muted">New parent conference alerts will appear here.</p>
-            </div>
-          </div>
+          <EmptyState title="No open alerts" description="New parent conference alerts will appear here." />
         ) : null}
       </section>
       {acknowledged.length > 0 ? (

@@ -2,6 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
+from guidance_ai import analyze, draft_narrative
 from incident_report import incident_report_draft
 from store import record, revise
 from validation import (
@@ -30,7 +31,7 @@ def public_fields(item, fields):
 
 
 def public_record(item):
-    private = {"pk", "sk", "revision", "state", "upload_lease", "size", "extension"}
+    private = {"pk", "sk", "revision", "state", "upload_lease", "size", "extension", "actor_first_last_name"}
     return {key: value for key, value in item.items() if key not in private}
 
 
@@ -76,10 +77,30 @@ class Records:
         return item
 
     def status_event(self, student, status, description):
+        profile = self.staff.profile()
         return record("events", str(uuid4()), {
             "from_status": student.get("status"), "to_status": status, "description": description,
-            "changed_by": self.staff.id, "actor_name": self.staff.name(), "created_at": self.timestamp,
+            "changed_by": self.staff.id, "actor_name": profile["full_name"],
+            "actor_first_last_name": profile["first_last_name"], "created_at": self.timestamp,
         }, student["id"])
+
+    def resolve_status_actor_names(self, events):
+        # Older entries can use their updater's cached profile without changing stored history.
+        actor_ids = {
+            event["changed_by"] for event in events
+            if not event.get("actor_first_last_name") and event.get("changed_by")
+        }
+        profiles = {}
+        if actor_ids:
+            with ThreadPoolExecutor(max_workers=min(8, len(actor_ids))) as executor:
+                profiles = dict(zip(actor_ids, executor.map(lambda actor_id: self.store.get("profiles", actor_id), actor_ids)))
+        for event in events:
+            profile = profiles.get(event.get("changed_by")) or {}
+            names = (
+                event.get("actor_first_last_name"), profile.get("first_last_name"),
+                event.get("actor_name"), profile.get("full_name"),
+            )
+            event["actor_name"] = next((name for name in names if name and "@" not in name), "Staff member" if any(names) else None)
 
     def fetch_profile(self, _request):
         return {"id": self.staff.id, "full_name": self.staff.name(refresh=True), "role": self.staff.role}
@@ -217,6 +238,7 @@ class Records:
         with ThreadPoolExecutor(max_workers=len(pages)) as executor:
             results = dict(zip(pages, executor.map(read_page, pages)))
         records = {collection: results.get(collection, ([], None))[0] for collection in DETAIL_COLLECTIONS}
+        self.resolve_status_actor_names(records["events"])
         documents = {
             item["id"]: item for item in records["documents"] if item.get("state") in ("ready", "deleting")
         }
@@ -391,6 +413,10 @@ class Records:
             return self.create_students(request)
         if action == "signedDocumentUrls":
             return self.documents.signed_urls(request.get("paths"))
+        if action == "analyzeGia":
+            return analyze(self.input(request))
+        if action == "draftGuidanceNarrative":
+            return draft_narrative(self.input(request))
         if action not in STUDENT_ACTIONS and action not in CHILD_ACTIONS:
             raise RequestError(404, "Unknown action.")
         student_id = identifier(request.get("studentId"), "student ID")
