@@ -1,0 +1,243 @@
+.gia-launcher,
+.gia-panel {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 4;
+  --gia-shadow: light-dark(#07574526, #0008);
+}
+
+.gia-launcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 9px 15px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--green-fill);
+  color: #fff;
+  font-size: .82rem;
+  font-weight: 750;
+  cursor: pointer;
+  box-shadow: 0 8px 24px var(--gia-shadow);
+}
+
+.gia-launcher:hover { background: var(--green-fill-hover); }
+
+.gia-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(380px, calc(100vw - 32px));
+  height: min(620px, calc(100dvh - 32px));
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--surface);
+  box-shadow: 0 12px 36px var(--gia-shadow);
+  color: var(--ink);
+}
+
+.gia-panel-expanded {
+  width: min(720px, calc(100vw - 32px));
+  height: calc(100dvh - 32px);
+}
+
+.gia-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 56px;
+  padding: 8px 11px 8px 14px;
+  background: var(--green-fill);
+  color: #fff;
+}
+
+.gia-heading, .gia-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.gia-heading {
+  min-width: 0;
+  gap: 8px;
+  font-size: .85rem;
+}
+
+.gia-heading strong { min-width: 0; }
+
+.gia-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #ffffff21;
+}
+
+.gia-header-actions { flex: none; }
+
+.gia-header-actions button,
+.gia-input button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+}
+
+.gia-header-actions button { background: transparent; color: inherit; border-radius: 6px; }
+.gia-header-actions button:hover:not(:disabled) { background: #ffffff21; }
+.gia-header-actions button:focus-visible { outline-color: #fff; }
+.gia-header-actions button:disabled, .gia-input button:disabled { opacity: .48; cursor: not-allowed; }
+
+.gia-messages {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 0;
+  padding: 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.gia-message {
+  flex: none;
+  max-width: 88%;
+  padding: 9px 11px;
+  border-radius: 12px;
+  font-size: .84rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.gia-message-assistant { background: var(--soft-teal); }
+.gia-message-user { align-self: flex-end; color: #fff; background: var(--green-fill); white-space: pre-wrap; }
+.gia-message p { margin: 0; }
+.gia-message strong { display: block; }
+.gia-message strong + p, .gia-message ul { margin: 5px 0 0; }
+.gia-message ul { padding-inline-start: 20px; }
+.gia-message li + li { margin-top: 3px; }
+
+.gia-source-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 11px;
+  margin-top: 7px;
+}
+
+.gia-source-links a {
+  color: var(--green-deep);
+  font-size: .79rem;
+  font-weight: 700;
+  text-underline-offset: 2px;
+}
+
+.gia-typing { display: flex; align-items: center; gap: 4px; min-height: 32px; }
+.gia-typing span { width: 5px; height: 5px; border-radius: 50%; background: var(--green-deep); }
+@keyframes gia-pulse { 50% { opacity: .35; } }
+
+.gia-suggestions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 0 14px 8px;
+}
+
+.gia-suggestions button {
+  padding: 4px 9px;
+  border: 1px solid var(--field-line);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--green-deep);
+  cursor: pointer;
+  font-size: .76rem;
+  font-weight: 650;
+}
+
+.gia-suggestions button:hover { background: var(--soft-teal); }
+
+.gia-input {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin: 0 14px;
+  padding: 4px;
+  border: 1px solid var(--field-line);
+  border-radius: 999px;
+  background: var(--field-bg);
+}
+
+.gia-input input {
+  min-width: 0;
+  padding: 4px 9px;
+  border: 0;
+  background: transparent;
+  font-size: .82rem;
+}
+
+.gia-input:focus-within { border-color: var(--green); box-shadow: 0 0 0 3px var(--focus-halo); }
+.gia-input input:focus-visible { box-shadow: none; }
+.gia-input button { background: var(--green-fill); color: #fff; border-radius: 50%; }
+.gia-input button:hover:not(:disabled) { background: var(--green-fill-hover); }
+
+.gia-footer {
+  flex: none;
+  padding: 7px 14px 9px;
+  color: var(--muted);
+  text-align: center;
+  font-size: .67rem;
+}
+
+@media (max-width: 420px) {
+  .gia-launcher, .gia-panel {
+    right: max(8px, env(safe-area-inset-right));
+    bottom: max(8px, env(safe-area-inset-bottom));
+  }
+  .gia-panel { width: calc(100vw - 16px); height: min(620px, calc(100dvh - 16px)); }
+  .gia-panel-expanded { height: calc(100dvh - 16px); }
+  .gia-message { max-width: 94%; }
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  :is(.gia-panel, .gia-header, .gia-message, .gia-input) {
+    transition-property: var(--ui-colors);
+    transition-duration: var(--motion-quick);
+    transition-timing-function: var(--motion-ease);
+  }
+
+  :is(.gia-launcher, .gia-header-actions button, .gia-suggestions button, .gia-input button) {
+    transition-property: var(--ui-colors), scale;
+    transition-duration: var(--motion-quick);
+    transition-timing-function: var(--motion-ease);
+  }
+
+  :is(.gia-launcher, .gia-header-actions button, .gia-suggestions button, .gia-input button):active:not(:disabled) {
+    scale: .97;
+  }
+
+  .gia-panel {
+    transition-property: var(--ui-colors), width, height;
+    transition-duration: var(--motion-ui);
+  }
+
+  :is(.gia-launcher, .gia-panel, .gia-message, .gia-suggestions) {
+    animation: ui-pop-in var(--motion-ui) var(--motion-ease);
+  }
+
+  .gia-panel[data-closing] { animation: ui-pop-out var(--motion-quick) ease-in both; }
+  .gia-typing span { animation: gia-pulse 1.2s ease-in-out infinite; }
+  .gia-typing span:nth-child(2) { animation-delay: .16s; }
+  .gia-typing span:nth-child(3) { animation-delay: .32s; }
+}

@@ -4,13 +4,13 @@ School counselors use this app to keep a private record for each student: who th
 
 ## Run and deploy
 
-The React/Vite app in `frontend/` is hosted on Amplify. The separate SAM stack in `backend/` runs the API on Lambda behind API Gateway, with staff authentication in Cognito, student records in DynamoDB, and attachments in a private S3 bucket. PDF generation and Excel import/export run in the browser.
+The React/Vite app in `frontend/` is hosted on Amplify. The separate backend runs on Lambda behind API Gateway, with staff authentication in Cognito, student records in DynamoDB, and attachments in a private S3 bucket. PDF generation and Excel import/export run in the browser.
 
-1. Follow the [AWS deployment guide](docs/aws-deployment.md) to create the backend, set up Amplify, and provision your first staff account.
-2. To develop locally, enable the stack's localhost CORS option on a development stack and copy `frontend/.env.example` to `frontend/.env`. Fill in the three values from the stack outputs. Do not copy AWS credentials into a Vite environment variable.
-3. In `frontend/`, run `npm ci` and `npm run dev`. Run `npm run lint` and `npm run build` to verify the frontend. From the repository root, install `backend/requirements-dev.txt` in a Python virtual environment and run `python -m unittest discover -s backend/tests -v` to test the API without an AWS account.
+1. Follow the [AWS deployment guide](docs/aws-deployment.md) to set up Amplify, Cognito, and your first staff account. Create the backend [with Terraform](docs/aws-deployment.md#deploy-with-terraform) or manually in the AWS Console.
+2. To develop locally, allow `http://localhost:5173` in both the HTTP API and S3 CORS settings on a development backend. Copy `frontend/.env.example` to `frontend/.env` and use the same [three values you would enter in Amplify](docs/aws-deployment.md#8-set-the-frontend-environment-variables-and-redeploy). Do not copy AWS credentials into a Vite environment variable.
+3. In `frontend/`, run `npm ci` and `npm run dev`. With Node.js 22, run `npm test`, `npm run lint`, and `npm run build` to verify the frontend. From the repository root, install `backend/requirements-dev.txt` in a Python virtual environment and run `python -m unittest discover -s backend/tests -v` to test the API without an AWS account.
 
-Choose **Amplify Basic** if it is available for your hosting setup. It can stop serving at its allowances without charging for Amplify, but it does not cover API Gateway, Cognito, Lambda, DynamoDB, S3, or CloudWatch. AWS Budgets alerts and this stack's limits reduce exposure; they do not enforce a $0 cap on a paid AWS account. See the [cost controls and pause instructions](docs/aws-deployment.md).
+Choose **Amplify Basic** if it is available for your hosting setup. It can stop serving at its allowances without charging for Amplify, but it does not cover API Gateway, Cognito, Lambda, DynamoDB, S3, or CloudWatch. AWS Budgets alerts and the configured limits do not enforce a $0 cap on a paid AWS account. See the [cost controls and pause instructions](docs/aws-deployment.md#cost-controls-and-limits).
 
 If you already use Supabase, follow the [migration guide](docs/aws-migration.md) before switching staff over. The SQL in `supabase/` is retained for existing installations and export, not for new deployments. The older PDF/HTML deployment plan in `docs/` is historical.
 
@@ -74,5 +74,6 @@ The waiver follows the same last step: preview, PDF, then print and/or attach.
 - **Reporting overview** — student counts, status shares, and violation-tag percentages by school year, grade, gender, and section.
 - **Year-end student list** — an Excel workbook grouped into grade-level sheets with student name, case, and year-end disposition.
 - **Student record** — the four sections, the status control, documents, and **Create form**.
+- **Ask Gia** — read-only summaries, student lookup, recent cases, action plans, session and document lists, and open alerts. Ask from a student record or include a student name. Gia uses the authenticated records API, sends nothing to an external model, and clears chat on refresh or sign-out.
 - **Call slip, waiver, and good moral certificate** — opened from the student so the record is already chosen.
 - **Alerts** — parent-conference cases only, with acknowledge.

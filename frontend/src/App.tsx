@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider, useAuth } from './auth/AuthContext.tsx'
+import { AskGia } from './components/AskGia.tsx'
 import { Shell } from './components/Shell.tsx'
 import { OfficeProvider } from './office/OfficeContext.tsx'
 import { SetupScreen, SignIn } from './pages/SignIn.tsx'
@@ -46,6 +47,7 @@ function Gate() {
             </Routes>
           </Suspense>
         </Shell>
+        <AskGia key={profile.id} />
       </HashRouter>
     </OfficeProvider>
   )

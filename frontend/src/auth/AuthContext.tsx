@@ -18,8 +18,8 @@ interface AuthValue {
   loading: boolean
   profile: Profile | null
   error: string | null
-  signIn: (email: string, password: string) => Promise<boolean>
-  setNewPassword: (password: string) => Promise<void>
+  signIn: (email: string, password: string) => Promise<string[] | null>
+  setNewPassword: (password: string, userAttributes: Record<string, string>) => Promise<void>
   signOut: () => Promise<void>
 }
 
@@ -70,13 +70,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Cognito may already have a session if the records service was temporarily unavailable.
       if (await getAccessToken().catch(() => null)) await cognitoSignOut()
       const result = await cognitoSignIn({ username: email.trim(), password })
-      if (result.nextStep.signInStep === 'CONFIRM_SIGN_IN_WITH_NEW_PASSWORD_REQUIRED') return true
+      if (result.nextStep.signInStep === 'CONFIRM_SIGN_IN_WITH_NEW_PASSWORD_REQUIRED') {
+        return result.nextStep.missingAttributes ?? []
+      }
       setProfile(await loadSignedInProfile(result))
-      return false
+      return null
     },
-    async setNewPassword(password: string) {
+    async setNewPassword(password: string, userAttributes: Record<string, string>) {
       setError(null)
-      const result = await confirmSignIn({ challengeResponse: password })
+      const result = await confirmSignIn({ challengeResponse: password, options: { userAttributes } })
       setProfile(await loadSignedInProfile(result))
     },
     async signOut() {

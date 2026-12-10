@@ -4,3 +4,9 @@ __pycache__/
 frontend/.env
 backend/samconfig.toml
 .aws-sam/
+backend/terraform/.terraform/
+backend/terraform/*.tfstate*
+backend/terraform/*.tfvars
+backend/terraform/*.tfvars.json
+backend/terraform/*.tfplan
+backend/terraform/lambda.zip

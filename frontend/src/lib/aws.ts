@@ -30,12 +30,15 @@ export async function getAccessToken(): Promise<string | null> {
   return tokens?.accessToken.toString() ?? null
 }
 
-export async function recordsRequest<Result>(action: string, fields: object = {}): Promise<Result> {
+export async function recordsRequest<Result>(action: string, fields: object = {}, signal?: AbortSignal): Promise<Result> {
   if (!awsConfigured) throw new Error('AWS is not configured in this build.')
 
+  signal?.throwIfAborted()
   const token = await getAccessToken().catch(() => null)
+  signal?.throwIfAborted()
   if (!token) throw new Error('Your session has ended. Sign in again to continue.')
 
+  const timeout = AbortSignal.timeout(20_000)
   const response = await fetch(`${apiUrl}/records`, {
     method: 'POST',
     headers: {
@@ -44,12 +47,14 @@ export async function recordsRequest<Result>(action: string, fields: object = {}
     },
     body: JSON.stringify({ action, ...fields }),
     cache: 'no-store',
-    signal: AbortSignal.timeout(20_000),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   }).catch(() => {
+    signal?.throwIfAborted()
     throw new Error('Could not reach the records service. Check your connection and try again.')
   })
 
   const data: unknown = await response.json().catch(() => undefined)
+  signal?.throwIfAborted()
   if (!response.ok) {
     if (response.status === 429) throw new Error('The office is busy. Please retry in a moment.')
     if (data && typeof data === 'object' && 'message' in data && typeof data.message === 'string') {

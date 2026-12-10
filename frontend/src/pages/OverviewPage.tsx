@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../auth/AuthContext.tsx'
+import { useAnimatedDismiss } from '../components/useAnimatedDismiss.ts'
 import { Banner, Field, PageHeader } from '../components/ui.tsx'
 import { downloadPdf } from '../lib/files.ts'
 import { messageFrom, todayInputValue } from '../lib/format.ts'
@@ -140,8 +141,8 @@ export function OverviewPage() {
     : statuses.map((row) => ({ ...row, color: STATUS_COLORS[row.key as GuidanceStatus] }))
   const focusLabel = grade === 'all' ? 'By grade' : `Grade ${grade}`
 
-  async function downloadReport(reportFilters: ReportFilters) {
-    if (!profile) return
+  async function downloadReport(reportFilters: ReportFilters): Promise<boolean> {
+    if (!profile) return false
     setBusy(true)
     setReportError(null)
     try {
@@ -197,9 +198,10 @@ export function OverviewPage() {
         violations: violationShares(reportMarks, reportStudents, year),
       })
       downloadPdf(blob, `guidance-dashboard-${todayInputValue()}.pdf`)
-      setReportOpen(false)
+      return true
     } catch (caught) {
       setReportError(messageFrom(caught))
+      return false
     } finally {
       setBusy(false)
     }
@@ -218,7 +220,7 @@ export function OverviewPage() {
   }
 
   return (
-    <div className="page">
+    <div className="page workspace-page">
       <PageHeader
         title="Dashboard"
         actions={
@@ -271,7 +273,6 @@ export function OverviewPage() {
           <section className="status-strip" aria-label="Status percentages">
             {statuses.map((item) => (
               <article key={item.key} className={`status-chip status-chip-${item.key}`}>
-                <span className="status-swatch" style={{ background: STATUS_COLORS[item.key as GuidanceStatus] }} />
                 <p>{item.label}</p>
                 <strong>{formatPercent(item.percent)}</strong>
                 <span className="status-count"> ({item.count})</span>
@@ -339,10 +340,8 @@ export function OverviewPage() {
           initialFilters={{ grade, section, sex, status: 'all', violations: [] }}
           busy={busy}
           error={reportError}
-          onClose={() => {
-            if (!busy) setReportOpen(false)
-          }}
-          onGenerate={(filters) => void downloadReport(filters)}
+          onClose={() => setReportOpen(false)}
+          onGenerate={downloadReport}
         />
       ) : null}
     </div>
@@ -384,9 +383,11 @@ function ReportFilterDialog({
   busy: boolean
   error: string | null
   onClose: () => void
-  onGenerate: (filters: ReportFilters) => void
+  onGenerate: (filters: ReportFilters) => Promise<boolean>
 }) {
   const [filters, setFilters] = useState(initialFilters)
+  const { dismiss, closing, ref } = useAnimatedDismiss<HTMLDivElement>()
+  const cancel = () => { if (!busy) dismiss(onClose) }
   const grades = useMemo(
     () => [...new Set(students.map((student) => student.grade_level))].sort(gradeSort),
     [students],
@@ -401,6 +402,11 @@ function ReportFilterDialog({
   )
   const matchingCount = studentsMatchingReportFilters(students, caseIndex, year, filters).length
 
+  async function generate() {
+    if (busy || closing || matchingCount === 0) return
+    if (await onGenerate(filters)) dismiss(onClose)
+  }
+
   function toggleViolation(violation: ViolationType) {
     setFilters((current) => ({
       ...current,
@@ -411,9 +417,10 @@ function ReportFilterDialog({
   }
 
   return (
-    <div className="modal-back" role="presentation" onMouseDown={onClose}>
+    <div ref={ref} className="modal-back" data-closing={closing || undefined} role="presentation" onMouseDown={cancel}>
       <div
         className="modal modal-wide"
+        inert={closing}
         role="dialog"
         aria-modal="true"
         aria-labelledby="report-filter-title"
@@ -520,12 +527,12 @@ function ReportFilterDialog({
         </p>
         {error ? <Banner tone="error">{error}</Banner> : null}
         <div className="form-actions">
-          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="button" className="btn btn-ghost" onClick={cancel} disabled={busy}>Cancel</button>
           <button
             type="button"
             className="btn btn-primary"
             disabled={busy || matchingCount === 0}
-            onClick={() => onGenerate(filters)}
+            onClick={() => void generate()}
           >
             {busy ? 'Generating…' : 'Generate report'}
           </button>
@@ -564,11 +571,9 @@ function ShareBars({ slices }: { slices: Array<Share & { color: string }> }) {
           <span className="bar-swatch" style={{ background: slice.color }} />
           <span className="bar-label">{slice.label}</span>
           <div className="bar-track" aria-hidden="true">
-            <div className="bar-fill" style={{ width: `${Math.max(slice.percent, slice.count > 0 ? 2 : 0)}%`, background: slice.color }}>
-              {slice.percent >= 14 ? formatPercent(slice.percent) : ''}
-            </div>
+            <div className="bar-fill" style={{ width: `${Math.max(slice.percent, slice.count > 0 ? 2 : 0)}%`, background: slice.color }} />
           </div>
-          <span className="bar-pct">{slice.percent < 14 ? formatPercent(slice.percent) : ''}</span>
+          <span className="bar-pct">{formatPercent(slice.percent)}</span>
           <span className="bar-count">{slice.count}</span>
         </div>
       ))}
@@ -578,7 +583,7 @@ function ShareBars({ slices }: { slices: Array<Share & { color: string }> }) {
 
 function conic(slices: Array<Share & { color: string }>): string {
   const total = slices.reduce((sum, slice) => sum + slice.count, 0)
-  if (total === 0) return 'conic-gradient(#eceae6 0 100%)'
+  if (total === 0) return 'var(--surface)'
   let cursor = 0
   const stops = slices.filter((slice) => slice.count > 0).map((slice) => {
     const start = cursor

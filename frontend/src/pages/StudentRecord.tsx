@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext.tsx'
+import { useAnimatedDismiss } from '../components/useAnimatedDismiss.ts'
 import { Banner, Field, FilePicker, OpenFileButton, PageHeader, SavedFiles, StatusPill, useEditWindow } from '../components/ui.tsx'
 import {
   createCase,
@@ -213,9 +214,12 @@ function StatusDialog({
   const [description, setDescription] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const { dismiss, closing, ref } = useAnimatedDismiss<HTMLDivElement>()
+  const cancel = () => { if (!busy) dismiss(onClose) }
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
+    if (busy || closing) return
     setError(null)
     if (next === current) {
       setError('Choose a different status.')
@@ -225,7 +229,7 @@ function StatusDialog({
       const note = requiredText(description, 'Description')
       setBusy(true)
       await onSave(next, note)
-      onClose()
+      dismiss(onClose)
     } catch (caught) {
       setError(messageFrom(caught))
       setBusy(false)
@@ -233,9 +237,10 @@ function StatusDialog({
   }
 
   return (
-    <div className="modal-back" role="presentation" onMouseDown={() => { if (!busy) onClose() }}>
+    <div ref={ref} className="modal-back" data-closing={closing || undefined} role="presentation" onMouseDown={cancel}>
       <div
         className="modal"
+        inert={closing}
         role="dialog"
         aria-labelledby="status-dialog-title"
         onMouseDown={(event) => event.stopPropagation()}
@@ -260,7 +265,7 @@ function StatusDialog({
           </Field>
           {error ? <Banner tone="error">{error}</Banner> : null}
           <div className="form-actions">
-            <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>
+            <button type="button" className="btn btn-ghost" onClick={cancel} disabled={busy}>Cancel</button>
             <button type="submit" className="btn btn-primary" disabled={busy}>
               {busy ? 'Saving…' : 'Save'}
             </button>

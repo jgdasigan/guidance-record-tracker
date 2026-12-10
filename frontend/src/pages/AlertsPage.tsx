@@ -11,18 +11,18 @@ export function AlertsPage() {
   const acknowledged = alerts.filter((alert) => alert.acknowledged_at != null)
 
   return (
-    <div className="page">
+    <div className="page workspace-page">
       <PageHeader
         title="Alerts"
         lede="These appear only when a combined case record requires a parent conference."
       />
-      <section className="panel">
-        <h2>Open</h2>
+      <section className="panel alert-panel">
+        <h2 className="alert-panel-heading">Open <span className="alert-count">{openAlerts.length}</span></h2>
         {openAlerts.length === 0 ? <p className="muted">No open alerts.</p> : <AlertList alerts={openAlerts} />}
       </section>
       {acknowledged.length > 0 ? (
-        <details className="panel">
-          <summary>Acknowledged ({acknowledged.length})</summary>
+        <details className="panel alert-panel">
+          <summary>Acknowledged <span className="alert-count">{acknowledged.length}</span></summary>
           <AlertList alerts={acknowledged} />
         </details>
       ) : null}
@@ -52,9 +52,9 @@ export function AlertList({ alerts }: { alerts: AlertRow[] }) {
     <div className="alert-list">
       {error ? <Banner tone="error">{error}</Banner> : null}
       {alerts.map((alert) => (
-        <article key={alert.id} className="alert-row">
+        <article key={alert.id} className={`alert-row${alert.acknowledged_at == null ? ' alert-row-open' : ''}`}>
           <div>
-            <strong>{alert.student_name}</strong>
+            <strong className="alert-name">{alert.student_name}</strong>
             <p className="muted">
               {[alert.grade_level, alert.section].filter(Boolean).join(' · ')}
               {' · '}
@@ -74,7 +74,7 @@ export function AlertList({ alerts }: { alerts: AlertRow[] }) {
                 {busyId === alert.id ? 'Saving…' : 'Acknowledge'}
               </button>
             ) : (
-              <span className="muted">Acknowledged {formatTimestamp(alert.acknowledged_at)}</span>
+              <span className="alert-confirmed">Acknowledged {formatTimestamp(alert.acknowledged_at)}</span>
             )}
           </div>
         </article>

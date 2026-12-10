@@ -1,0 +1,5 @@
+aws_region            = "us-east-1"
+document_bucket_name  = "guidance-records-docs-replace-me"
+frontend_origin       = "https://main.example.amplifyapp.com"
+cognito_user_pool_id  = "us-east-1_Example123"
+cognito_app_client_id = "replacewithyourappclientid"

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext.tsx'
+import { useAnimatedDismiss } from '../components/useAnimatedDismiss.ts'
 import { Banner, Field, PageHeader, StatusPill } from '../components/ui.tsx'
 import { createStudent, createStudents, deleteStudent } from '../lib/api.ts'
 import { isClassRecordFile, parseClassRecord, planRosterImport, type ClassRoster } from '../lib/classRecord.ts'
@@ -21,13 +22,11 @@ import type { GuidanceStatus, Student, StudentSex, ViolationType } from '../lib/
 import { AlertList } from './AlertsPage.tsx'
 
 const DELETE_CONFIRMATION = 'confirm'
-const PAGE_SIZE = 8
+const PAGE_SIZE = 10
 
 export function Dashboard() {
   const { profile } = useAuth()
   const navigate = useNavigate()
-  const location = useLocation()
-  const search = useRef<HTMLInputElement>(null)
   const { students, caseMarks, loading, error, refresh, openAlerts } = useOffice()
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<GuidanceStatus | 'all'>('all')
@@ -65,10 +64,6 @@ export function Dashboard() {
     if (section !== 'all' && !sections.includes(section)) setSection('all')
   }, [section, sections])
 
-  useEffect(() => {
-    if (location.state?.focusSearch) search.current?.focus()
-  }, [location.key, location.state])
-
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase()
     return students
@@ -98,7 +93,7 @@ export function Dashboard() {
   const cleared = students.filter((student) => student.status === 'cleared').length
 
   return (
-    <div className="page">
+    <div className="page workspace-page students-page">
       <PageHeader
         title="Students"
         lede="Find a student, review their guidance status, or add records to the school roster."
@@ -118,7 +113,7 @@ export function Dashboard() {
       />
       {error ? <Banner tone="error">{error}</Banner> : null}
       <div className="roster-summary" aria-label="Roster summary">
-        <SummaryCard label="Total students" value={students.length} detail="School roster" loading={loading} />
+        <SummaryCard label="Total students" value={students.length} detail="School records" loading={loading} />
         <SummaryCard label="Open guidance records" value={students.length - cleared} detail="Not yet cleared" loading={loading} />
         <SummaryCard label="Cleared students" value={cleared} detail="Current status" loading={loading} />
       </div>
@@ -128,15 +123,10 @@ export function Dashboard() {
           <AlertList alerts={openAlerts} />
         </section>
       ) : null}
-      <section className="panel roster-panel" aria-labelledby="student-roster-heading">
-        <div className="section-head roster-title">
-          <h2 id="student-roster-heading">Student roster</h2>
-          <span className="muted">{loading ? 'Loading roster…' : `${filtered.length} ${filtered.length === 1 ? 'record' : 'records'}`}</span>
-        </div>
+      <section className="panel roster-panel">
         <div className="filters">
         <Field label="Search">
           <input
-            ref={search}
             type="search"
             value={query}
             placeholder="Name or section"
@@ -191,7 +181,7 @@ export function Dashboard() {
         </p>
       ) : null}
       {filtered.length > 0 ? (
-        <div className={`roster${isAdmin ? ' roster-admin' : ''}`} role="table" aria-labelledby="student-roster-heading">
+        <div className={`roster${isAdmin ? ' roster-admin' : ''}`} role="table" aria-label="Student roster">
           <div className="roster-head" role="row">
             <span role="columnheader">Student</span>
             <span role="columnheader">Grade</span>
@@ -243,51 +233,49 @@ export function Dashboard() {
       ) : null}
         {filtered.length > 0 ? (
           <footer className="roster-pagination">
-            <span className="muted" aria-live="polite">
-              Showing {first + 1}–{Math.min(first + PAGE_SIZE, filtered.length)} of {filtered.length}
+            <span aria-live="polite">
+              {first + 1}–{first + visible.length} of {filtered.length}
             </span>
-            <div className="row-actions">
-              <button type="button" className="btn btn-ghost btn-small" disabled={currentPage === 0} onClick={() => setRosterPage(currentPage - 1)}>
-                ← Previous
-              </button>
-              <span className="muted">{currentPage + 1} / {pageCount}</span>
-              <button type="button" className="btn btn-ghost btn-small" disabled={currentPage >= pageCount - 1} onClick={() => setRosterPage(currentPage + 1)}>
-                Next →
-              </button>
-            </div>
+            <nav className="roster-page-controls" aria-label="Student roster pages">
+              <RosterPageButton direction="previous" disabled={currentPage === 0} onClick={() => setRosterPage(currentPage - 1)} />
+              <span className="roster-page-position">{currentPage + 1} / {pageCount}</span>
+              <RosterPageButton direction="next" disabled={currentPage === pageCount - 1} onClick={() => setRosterPage(currentPage + 1)} />
+            </nav>
           </footer>
         ) : null}
       </section>
       {adding ? (
         <AddStudentDialog
           onClose={() => setAdding(false)}
-          onCreated={() => {
-            setAdding(false)
-            void refresh()
-          }}
+          onCreated={() => void refresh()}
         />
       ) : null}
       {importing ? (
         <ImportClassListDialog
           students={students}
           onClose={() => setImporting(false)}
-          onImported={() => {
-            setImporting(false)
-            void refresh()
-          }}
+          onImported={() => void refresh()}
         />
       ) : null}
       {deleting ? (
         <DeleteStudentDialog
           student={deleting}
           onClose={() => setDeleting(null)}
-          onDeleted={() => {
-            setDeleting(null)
-            void refresh()
-          }}
+          onDeleted={() => void refresh()}
         />
       ) : null}
     </div>
+  )
+}
+
+function RosterPageButton({ direction, disabled, onClick }: { direction: 'previous' | 'next'; disabled: boolean; onClick: () => void }) {
+  const previous = direction === 'previous'
+  return (
+    <button type="button" disabled={disabled} onClick={onClick} aria-label={previous ? 'Previous page' : 'Next page'}>
+      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d={previous ? 'm9.5 4-4 4 4 4' : 'm6.5 4 4 4-4 4'} />
+      </svg>
+    </button>
   )
 }
 
@@ -321,10 +309,12 @@ function AddStudentDialog({
   const [relationship, setRelationship] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const { dismiss, closing, ref } = useAnimatedDismiss<HTMLDivElement>()
+  const cancel = () => { if (!busy) dismiss(onClose) }
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
-    if (!profile) return
+    if (!profile || busy || closing) return
     setBusy(true)
     setError(null)
     try {
@@ -342,6 +332,7 @@ function AddStudentDialog({
         emergency_contact_relationship: relationship.trim() || null,
       }, profile.id)
       onCreated()
+      dismiss(onClose)
     } catch (caught) {
       setError(messageFrom(caught))
     } finally {
@@ -350,9 +341,10 @@ function AddStudentDialog({
   }
 
   return (
-    <div className="modal-back" role="presentation" onMouseDown={onClose}>
+    <div ref={ref} className="modal-back" data-closing={closing || undefined} role="presentation" onMouseDown={cancel}>
       <div
         className="modal"
+        inert={closing}
         role="dialog"
         aria-labelledby="add-student-title"
         onMouseDown={(event) => event.stopPropagation()}
@@ -445,7 +437,7 @@ function AddStudentDialog({
           </div>
           {error ? <Banner tone="error">{error}</Banner> : null}
           <div className="form-actions">
-            <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
+            <button type="button" className="btn btn-ghost" onClick={cancel} disabled={busy}>Cancel</button>
             <button type="submit" className="btn btn-primary" disabled={busy}>
               {busy ? 'Saving…' : 'Save student'}
             </button>
@@ -472,6 +464,8 @@ function ImportClassListDialog({
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [dragging, setDragging] = useState(false)
+  const { dismiss, closing, ref } = useAnimatedDismiss<HTMLDivElement>()
+  const cancel = () => { if (!busy) dismiss(onClose) }
 
   const plan = roster ? planRosterImport(roster, students) : null
 
@@ -523,7 +517,7 @@ function ImportClassListDialog({
   }
 
   async function onImport() {
-    if (!profile || !plan || plan.toAdd.length === 0) return
+    if (!profile || !plan || plan.toAdd.length === 0 || busy || closing) return
     setBusy(true)
     setError(null)
     try {
@@ -541,6 +535,7 @@ function ImportClassListDialog({
         profile.id,
       )
       onImported()
+      dismiss(onClose)
     } catch (caught) {
       setError(messageFrom(caught))
     } finally {
@@ -549,9 +544,10 @@ function ImportClassListDialog({
   }
 
   return (
-    <div className="modal-back" role="presentation" onMouseDown={() => { if (!busy) onClose() }}>
+    <div ref={ref} className="modal-back" data-closing={closing || undefined} role="presentation" onMouseDown={cancel}>
       <div
         className="modal modal-wide"
+        inert={closing}
         role="dialog"
         aria-labelledby="import-class-title"
         onMouseDown={(event) => event.stopPropagation()}
@@ -617,7 +613,7 @@ function ImportClassListDialog({
         ) : null}
         {error ? <Banner tone="error">{error}</Banner> : null}
         <div className="form-actions">
-          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="button" className="btn btn-ghost" onClick={cancel} disabled={busy}>Cancel</button>
           <button
             type="button"
             className="btn btn-primary"
@@ -644,10 +640,13 @@ function DeleteStudentDialog({
   const [phrase, setPhrase] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const { dismiss, closing, ref } = useAnimatedDismiss<HTMLDivElement>()
+  const cancel = () => { if (!busy) dismiss(onClose) }
   const confirmed = phrase.trim() === DELETE_CONFIRMATION
 
   async function onDelete(event: FormEvent) {
     event.preventDefault()
+    if (busy || closing) return
     if (!confirmed) {
       setError('Type confirm to delete this student.')
       return
@@ -657,6 +656,7 @@ function DeleteStudentDialog({
     try {
       await deleteStudent(student.id)
       onDeleted()
+      dismiss(onClose)
     } catch (caught) {
       setError(messageFrom(caught))
     } finally {
@@ -665,9 +665,10 @@ function DeleteStudentDialog({
   }
 
   return (
-    <div className="modal-back" role="presentation" onMouseDown={() => { if (!busy) onClose() }}>
+    <div ref={ref} className="modal-back" data-closing={closing || undefined} role="presentation" onMouseDown={cancel}>
       <div
         className="modal"
+        inert={closing}
         role="dialog"
         aria-labelledby="delete-student-title"
         onMouseDown={(event) => event.stopPropagation()}
@@ -687,7 +688,7 @@ function DeleteStudentDialog({
           </Field>
           {error ? <Banner tone="error">{error}</Banner> : null}
           <div className="form-actions">
-            <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>
+            <button type="button" className="btn btn-ghost" onClick={cancel} disabled={busy}>Cancel</button>
             <button type="submit" className="btn btn-danger" disabled={busy || !confirmed}>
               {busy ? 'Deleting…' : 'Delete student'}
             </button>

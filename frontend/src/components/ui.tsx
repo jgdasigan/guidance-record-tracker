@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type DragEvent, type ReactNode } from 'react'
 import { messageFrom, withinEditWindow } from '../lib/format.ts'
 import { signedDocumentUrls } from '../lib/api.ts'
 import { isImagePath, isPdfPath } from '../lib/files.ts'
 import { statusLabel } from '../lib/labels.ts'
 import type { GuidanceStatus } from '../lib/types.ts'
 import { PdfCanvas } from './PdfCanvas.tsx'
+import { useAnimatedDismiss } from './useAnimatedDismiss.ts'
 
 export function Banner({
   tone,
@@ -237,18 +238,22 @@ export function FileViewer({
   kind: 'image' | 'pdf' | 'file'
   onClose: () => void
 }) {
+  const { dismiss, closing, ref } = useAnimatedDismiss<HTMLDivElement>()
+  const close = useCallback(() => dismiss(onClose), [dismiss, onClose])
+
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.key === 'Escape') onClose()
+      if (event.key === 'Escape') close()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [close])
 
   return (
-    <div className="modal-back viewer-back" role="presentation" onMouseDown={onClose}>
+    <div ref={ref} className="modal-back viewer-back" data-closing={closing || undefined} role="presentation" onMouseDown={close}>
       <div
         className="viewer"
+        inert={closing}
         role="dialog"
         aria-label={name}
         onMouseDown={(event) => event.stopPropagation()}
@@ -263,7 +268,7 @@ export function FileViewer({
             ) : (
               <a className="btn btn-primary" href={url} download={name} rel="noreferrer">Download</a>
             )}
-            <button type="button" className="btn btn-ghost" onClick={onClose}>Close</button>
+            <button type="button" className="btn btn-ghost" onClick={close}>Close</button>
           </div>
         </div>
         {kind === 'image' ? <img src={url} alt={name} /> : null}

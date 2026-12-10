@@ -123,13 +123,13 @@ export function updateStudentStatus(studentId: string, status: GuidanceStatus, d
   return recordsRequest('updateStudentStatus', { studentId, status, description })
 }
 
-export async function fetchStudentDetail(studentId: string): Promise<StudentDetail> {
+export async function fetchStudentDetail(studentId: string, signal?: AbortSignal): Promise<StudentDetail> {
   type Cursors = Partial<Record<keyof StudentDetail, string>>
   type DetailPage = StudentDetail & { cursors?: Cursors }
   const pages: DetailPage[] = []
   let cursors: Cursors | undefined
   do {
-    const page: DetailPage = await recordsRequest('fetchStudentDetail', { studentId, cursors })
+    const page: DetailPage = await recordsRequest('fetchStudentDetail', { studentId, cursors }, signal)
     pages.push(page)
     if (JSON.stringify(page.cursors) === JSON.stringify(cursors) && Object.keys(cursors ?? {}).length) {
       throw new Error('Could not load the complete student history. Try again.')
