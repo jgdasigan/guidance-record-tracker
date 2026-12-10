@@ -106,7 +106,7 @@ code { font-size: 0.9em; overflow-wrap: anywhere; }
   box-shadow: 0 16px 42px light-dark(#20352f12, #0005);
 }
 
-.gate-card > .theme-toggle { margin: 0 0 8px auto; }
+.gate-card > .theme-toggle { margin-bottom: 8px; }
 .gate-card .lede { margin-bottom: 20px; }
 .gate-card .btn { margin: 4px 8px 0 0; }
 
