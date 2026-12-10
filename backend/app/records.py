@@ -2,6 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
+from incident_report import incident_report_draft
 from store import record, revise
 from validation import (
     DOCUMENT_TYPES, PLAN_STATUSES, STATUSES, RequestError, case_fields, choice,
@@ -18,7 +19,8 @@ DETAIL_COLLECTIONS = CHILD_COLLECTIONS[:-1]
 EDIT_WINDOW = timedelta(hours=1)
 CASE_MARK_FIELDS = ("id", "student_id", "title", "violations", "sanctions", "sanction_progress", "occurred_on", "created_at")
 STUDENT_FIELDS = (
-    "id", "full_name", "grade_level", "section", "sex", "age", "emergency_contact_name",
+    "id", "full_name", "last_name", "first_name", "middle_name",
+    "grade_level", "section", "class_adviser", "sex", "age", "emergency_contact_name",
     "emergency_contact_phone", "emergency_contact_relationship", "status", "created_at", "updated_at",
 )
 
@@ -394,6 +396,11 @@ class Records:
         student_id = identifier(request.get("studentId"), "student ID")
         if action == "fetchStudentDetail":
             return self.student_detail(student_id, request.get("cursors"))
+        if action == "fetchIncidentReportDraft":
+            student = self.student(student_id)
+            case_id = request.get("caseId")
+            case = None if case_id is None else self.child("cases", identifier(case_id, "case ID"), student_id)
+            return incident_report_draft(student, case, self.staff.name(), self.now)
         if action == "deleteStudent":
             return self.delete_student(student_id)
         if action in ("updateStudent", "updateStudentStatus"):
@@ -421,7 +428,7 @@ def document_fields(data):
 
 LIST_ACTIONS = {"fetchStudents": "students", "fetchAlerts": "alerts", "fetchCaseMarks": "cases"}
 STUDENT_ACTIONS = {
-    "fetchStudentDetail", "deleteStudent", "updateStudent", "updateStudentStatus",
+    "fetchStudentDetail", "fetchIncidentReportDraft", "deleteStudent", "updateStudent", "updateStudentStatus",
     "createCase", "updateCase", "deleteCase", "acknowledgeAlert", "beginUpload", "finishUpload",
 }
 CHILD_ACTIONS = {

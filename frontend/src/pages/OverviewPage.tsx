@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../auth/AuthContext.tsx'
-import { useAnimatedDismiss } from '../components/useAnimatedDismiss.ts'
+import { Modal, useModal } from '../components/Modal.tsx'
 import { Banner, Field, PageHeader } from '../components/ui.tsx'
 import { downloadPdf } from '../lib/files.ts'
 import { messageFrom, todayInputValue } from '../lib/format.ts'
@@ -33,14 +33,14 @@ import { useOffice } from '../office/OfficeContext.tsx'
 import { renderOverviewReport } from '../pdf/overview.tsx'
 import type { GuidanceStatus, Student, ViolationType } from '../lib/types.ts'
 
-const GRADE_COLORS = ['#3b6fd8', '#2ec5d6', '#d946ef', '#2dd4bf', '#f5c542', '#1f6b45', '#e07a3d', '#7c6cf0']
-
 const STATUS_COLORS: Record<GuidanceStatus, string> = {
-  under_assessment: '#e0a106',
-  for_counseling: '#d4533b',
-  cleared: '#1f6b45',
-  for_recommendation: '#3b6fd8',
+  under_assessment: 'var(--chart-amber)',
+  for_counseling: 'var(--chart-rose)',
+  cleared: 'var(--chart-green)',
+  for_recommendation: 'var(--chart-blue)',
 }
+
+const CHART_COLORS = ['green', 'blue', 'amber', 'teal', 'rose', 'slate', 'olive', 'violet']
 
 const CASE_FILTERS: { value: CaseFilter; label: string }[] = [
   { value: 'all', label: 'All records' },
@@ -137,7 +137,7 @@ export function OverviewPage() {
   }
 
   const chart = grade === 'all'
-    ? colorShares(grades, (index) => GRADE_COLORS[index % GRADE_COLORS.length])
+    ? colorShares(grades)
     : statuses.map((row) => ({ ...row, color: STATUS_COLORS[row.key as GuidanceStatus] }))
   const focusLabel = grade === 'all' ? 'By grade' : `Grade ${grade}`
 
@@ -313,7 +313,7 @@ export function OverviewPage() {
             {sections.length > 1 ? (
               <>
                 <h3>Sections in grade {grade}</h3>
-                <ShareBars slices={colorShares(sections, (index) => GRADE_COLORS[index % GRADE_COLORS.length])} />
+                <ShareBars slices={colorShares(sections)} />
               </>
             ) : null}
           </section>
@@ -327,7 +327,7 @@ export function OverviewPage() {
             {violations.length === 0 ? (
               <p className="muted">No case violations match these filters.</p>
             ) : (
-              <ShareBars slices={colorShares(violations, (index) => GRADE_COLORS[index % GRADE_COLORS.length])} />
+              <ShareBars slices={colorShares(violations)} />
             )}
           </section>
         </>
@@ -386,8 +386,7 @@ function ReportFilterDialog({
   onGenerate: (filters: ReportFilters) => Promise<boolean>
 }) {
   const [filters, setFilters] = useState(initialFilters)
-  const { dismiss, closing, ref } = useAnimatedDismiss<HTMLDivElement>()
-  const cancel = () => { if (!busy) dismiss(onClose) }
+  const modal = useModal(onClose, busy)
   const grades = useMemo(
     () => [...new Set(students.map((student) => student.grade_level))].sort(gradeSort),
     [students],
@@ -403,8 +402,8 @@ function ReportFilterDialog({
   const matchingCount = studentsMatchingReportFilters(students, caseIndex, year, filters).length
 
   async function generate() {
-    if (busy || closing || matchingCount === 0) return
-    if (await onGenerate(filters)) dismiss(onClose)
+    if (busy || modal.closing || matchingCount === 0) return
+    if (await onGenerate(filters)) modal.close()
   }
 
   function toggleViolation(violation: ViolationType) {
@@ -417,144 +416,149 @@ function ReportFilterDialog({
   }
 
   return (
-    <div ref={ref} className="modal-back" data-closing={closing || undefined} role="presentation" onMouseDown={cancel}>
-      <div
-        className="modal modal-wide"
-        inert={closing}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="report-filter-title"
-        onMouseDown={(event) => event.stopPropagation()}
-      >
-        <h2 id="report-filter-title">Report filters</h2>
-        <p className="muted">
-          {`Combine any filters below. Selected case violations match students with any chosen violation in ${
-            year === 'all' ? 'any school year' : `school year ${year}`
-          }.`}
-        </p>
-        <div className="split">
-          <Field label="Grade">
-            <select
-              value={filters.grade}
-              onChange={(event) => {
-                const nextGrade = event.target.value
-                const validSections = new Set(
-                  students
-                    .filter((student) => nextGrade === 'all' || student.grade_level === nextGrade)
-                    .map((student) => student.section),
-                )
-                setFilters((current) => ({
-                  ...current,
-                  grade: nextGrade,
-                  section: current.section === 'all' || validSections.has(current.section)
-                    ? current.section
-                    : 'all',
-                }))
-              }}
-            >
-              <option value="all">All grades</option>
-              {grades.map((item) => <option key={item} value={item}>Grade {item}</option>)}
-            </select>
-          </Field>
-          <Field label="Section">
-            <select
-              value={filters.section}
-              onChange={(event) => setFilters((current) => ({ ...current, section: event.target.value }))}
-            >
-              <option value="all">All sections</option>
-              {sections.map((item) => <option key={item} value={item}>{item}</option>)}
-            </select>
-          </Field>
-        </div>
-        <div className="split">
-          <Field label="Gender">
-            <select
-              value={filters.sex}
-              onChange={(event) => setFilters((current) => ({
-                ...current,
-                sex: event.target.value as SexFilter,
-              }))}
-            >
-              <option value="all">All genders</option>
-              {SEX_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Status">
-            <select
-              value={filters.status}
-              onChange={(event) => setFilters((current) => ({
-                ...current,
-                status: event.target.value as GuidanceStatus | 'all',
-              }))}
-            >
-              <option value="all">All statuses</option>
-              {STATUS_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
-              ))}
-            </select>
-          </Field>
-        </div>
-        <fieldset className="choice-field">
-          <legend>Case violations</legend>
-          <div className="choice-grid">
-            <label className={`choice-card${filters.violations.length === 0 ? ' choice-card-selected' : ''}`}>
-              <input
-                type="checkbox"
-                checked={filters.violations.length === 0}
-                onChange={() => setFilters((current) => ({ ...current, violations: [] }))}
-              />
-              <span>All case violations</span>
-            </label>
-            {VIOLATION_OPTIONS.map((option) => {
-              const checked = filters.violations.includes(option.value)
-              return (
-                <label key={option.value} className={`choice-card${checked ? ' choice-card-selected' : ''}`}>
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => toggleViolation(option.value)}
-                  />
-                  <span>{option.label}</span>
-                </label>
-              )
-            })}
-          </div>
-        </fieldset>
-        <p className="muted report-match-count">
-          {matchingCount} {matchingCount === 1 ? 'student matches' : 'students match'} these filters.
-        </p>
-        {error ? <Banner tone="error">{error}</Banner> : null}
-        <div className="form-actions">
-          <button type="button" className="btn btn-ghost" onClick={cancel} disabled={busy}>Cancel</button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={busy || matchingCount === 0}
-            onClick={() => void generate()}
-          >
+    <Modal
+      dialog={modal}
+      title="Report filters"
+      description={`Students match if they have any selected case violation in ${
+        year === 'all' ? 'any school year' : `school year ${year}`
+      }.`}
+      size="wide"
+      onSubmit={(event) => { event.preventDefault(); void generate() }}
+      footerNote={<span aria-live="polite">{matchingCount} {matchingCount === 1 ? 'student matches' : 'students match'} these filters.</span>}
+      actions={
+        <>
+          <button type="button" className="btn btn-ghost" onClick={modal.cancel} disabled={busy}>Cancel</button>
+          <button type="submit" className="btn btn-primary" disabled={busy || matchingCount === 0}>
             {busy ? 'Generating…' : 'Generate report'}
           </button>
-        </div>
+        </>
+      }
+    >
+      <div className="modal-fields modal-fields-two">
+        <Field label="Grade">
+          <select
+            value={filters.grade}
+            onChange={(event) => {
+              const nextGrade = event.target.value
+              const validSections = new Set(
+                students
+                  .filter((student) => nextGrade === 'all' || student.grade_level === nextGrade)
+                  .map((student) => student.section),
+              )
+              setFilters((current) => ({
+                ...current,
+                grade: nextGrade,
+                section: current.section === 'all' || validSections.has(current.section)
+                  ? current.section
+                  : 'all',
+              }))
+            }}
+          >
+            <option value="all">All grades</option>
+            {grades.map((item) => <option key={item} value={item}>Grade {item}</option>)}
+          </select>
+        </Field>
+        <Field label="Section">
+          <select
+            value={filters.section}
+            onChange={(event) => setFilters((current) => ({ ...current, section: event.target.value }))}
+          >
+            <option value="all">All sections</option>
+            {sections.map((item) => <option key={item} value={item}>{item}</option>)}
+          </select>
+        </Field>
+        <Field label="Gender">
+          <select
+            value={filters.sex}
+            onChange={(event) => setFilters((current) => ({
+              ...current,
+              sex: event.target.value as SexFilter,
+            }))}
+          >
+            <option value="all">All genders</option>
+            {SEX_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>{option.label}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Status">
+          <select
+            value={filters.status}
+            onChange={(event) => setFilters((current) => ({
+              ...current,
+              status: event.target.value as GuidanceStatus | 'all',
+            }))}
+          >
+            <option value="all">All statuses</option>
+            {STATUS_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>{option.label}</option>
+            ))}
+          </select>
+        </Field>
       </div>
-    </div>
+      <fieldset className="modal-checklist">
+        <legend>Case violations</legend>
+        <div className="modal-check-options">
+          <label className="modal-check-option">
+            <input
+              type="checkbox"
+              checked={filters.violations.length === 0}
+              onChange={() => setFilters((current) => ({ ...current, violations: [] }))}
+            />
+            <span>All case violations</span>
+          </label>
+          {VIOLATION_OPTIONS.map((option) => (
+            <label key={option.value} className="modal-check-option">
+              <input
+                type="checkbox"
+                checked={filters.violations.includes(option.value)}
+                onChange={() => toggleViolation(option.value)}
+              />
+              <span>{option.label}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      {error ? <Banner tone="error">{error}</Banner> : null}
+    </Modal>
   )
 }
 
-function colorShares(rows: Share[], colorAt: (index: number) => string): Array<Share & { color: string }> {
-  return rows.map((row, index) => ({ ...row, color: colorAt(index) }))
+type ChartShare = Share & { color: string }
+
+function colorShares(rows: Share[]): ChartShare[] {
+  return rows.map((row, index) => ({ ...row, color: `var(--chart-${CHART_COLORS[index % CHART_COLORS.length]})` }))
 }
 
-function ShareChart({ slices }: { slices: Array<Share & { color: string }> }) {
+function ShareChart({ slices }: { slices: ChartShare[] }) {
   const largest = slices.reduce((best, slice) => (slice.count > best.count ? slice : best), slices[0])
+  const positive = slices.filter((slice) => slice.count > 0)
+  const total = positive.reduce((sum, slice) => sum + slice.count, 0)
+  let offset = 0
+  const segments = positive.map((slice) => {
+    const length = (slice.count / total) * 100
+    const gap = positive.length === 1 ? 0 : Math.min(1.5, length / 4)
+    const segment = { ...slice, length: length - gap, offset: offset + gap / 2 }
+    offset += length
+    return segment
+  })
+
   return (
     <div className="chart-layout">
-      <div className="donut-wrap">
-        <div className="donut" style={{ background: conic(slices) }}>
-          <div className="donut-hole">
+      <div className="donut-wrap" aria-hidden="true">
+        <div className="donut">
+          <svg viewBox="0 0 200 200" className="donut-ring" focusable="false">
+            <circle className="donut-track" cx="100" cy="100" r="84" />
+            <g transform="rotate(-90 100 100)">
+              {segments.map((segment) => (
+                <circle key={segment.key} cx="100" cy="100" r="84" pathLength="100" stroke={segment.color}
+                  strokeDasharray={`${segment.length} 100`} strokeDashoffset={-segment.offset} />
+              ))}
+            </g>
+          </svg>
+          <div className="donut-center">
             <strong>{formatPercent(largest?.percent ?? 0)}</strong>
-            <span>{(largest?.label ?? 'None').split(' / ')[0]}</span>
+            <span>{largest?.label ?? 'No records'}</span>
           </div>
         </div>
       </div>
@@ -563,34 +567,22 @@ function ShareChart({ slices }: { slices: Array<Share & { color: string }> }) {
   )
 }
 
-function ShareBars({ slices }: { slices: Array<Share & { color: string }> }) {
+function ShareBars({ slices }: { slices: ChartShare[] }) {
   return (
-    <div className="bar-list">
+    <ul className="bar-list">
       {slices.map((slice) => (
-        <div key={slice.key} className="bar-row">
-          <span className="bar-swatch" style={{ background: slice.color }} />
+        <li key={slice.key} className="bar-row">
+          <span className="bar-swatch" style={{ background: slice.color }} aria-hidden="true" />
           <span className="bar-label">{slice.label}</span>
           <div className="bar-track" aria-hidden="true">
             <div className="bar-fill" style={{ width: `${Math.max(slice.percent, slice.count > 0 ? 2 : 0)}%`, background: slice.color }} />
           </div>
           <span className="bar-pct">{formatPercent(slice.percent)}</span>
           <span className="bar-count">{slice.count}</span>
-        </div>
+        </li>
       ))}
-    </div>
+    </ul>
   )
-}
-
-function conic(slices: Array<Share & { color: string }>): string {
-  const total = slices.reduce((sum, slice) => sum + slice.count, 0)
-  if (total === 0) return 'var(--surface)'
-  let cursor = 0
-  const stops = slices.filter((slice) => slice.count > 0).map((slice) => {
-    const start = cursor
-    cursor += (slice.count / total) * 100
-    return `${slice.color} ${start}% ${cursor}%`
-  })
-  return `conic-gradient(${stops.join(', ')})`
 }
 
 function StatCard({ label, value, icon }: { label: string; value: string; icon: 'students' | 'cases' }) {

@@ -34,7 +34,7 @@
   border-radius: 16px;
   overflow: hidden;
   background: var(--surface);
-  box-shadow: 0 12px 36px var(--gia-shadow);
+  box-shadow: var(--overlay-shadow);
   color: var(--ink);
 }
 
@@ -184,7 +184,7 @@
   padding: 4px 9px;
   border: 0;
   background: transparent;
-  font-size: .82rem;
+  font-size: var(--control-size);
 }
 
 .gia-input:focus-within { border-color: var(--green); box-shadow: 0 0 0 3px var(--focus-halo); }
@@ -197,7 +197,7 @@
   padding: 7px 14px 9px;
   color: var(--muted);
   text-align: center;
-  font-size: .67rem;
+  font-size: .5rem;
 }
 
 @media (max-width: 420px) {

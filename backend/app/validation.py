@@ -11,7 +11,7 @@ class RequestError(Exception):
 
 STATUSES = ("under_assessment", "for_counseling", "cleared", "for_recommendation")
 PLAN_STATUSES = ("active", "met", "dropped")
-DOCUMENT_TYPES = ("call_slip", "waiver", "case_file", "other")
+DOCUMENT_TYPES = ("call_slip", "waiver", "case_file", "good_moral_certificate", "incident_report", "other")
 DOCUMENT_MIME = {
     "pdf": "application/pdf",
     "jpg": "image/jpeg",
@@ -96,6 +96,23 @@ def schedule(value):
     raise invalid("scheduled date and time")
 
 
+def student_name_fields(data, previous):
+    keys = ("last_name", "first_name", "middle_name")
+    if any(key in data for key in keys):
+        names = {
+            "last_name": text(data.get("last_name"), "last name", 240),
+            "first_name": text(data.get("first_name"), "first name", 240),
+            "middle_name": text(data.get("middle_name"), "middle name", 240, False),
+        }
+        full_name = text(", ".join(names[key] for key in keys if names[key]), "student name", 240)
+        return {**names, "full_name": full_name}
+
+    full_name = text(data.get("full_name"), "student name", 240)
+    # Older clients send only a full name. Keep the saved parts only if that name did not change.
+    existing_parts = previous if previous and previous.get("full_name") == full_name else {}
+    return {"full_name": full_name, **{key: existing_parts.get(key) for key in keys}}
+
+
 def student_fields(data, previous=None):
     age = data.get("age")
     if age is not None and (type(age) is not int or not 3 <= age <= 25):
@@ -104,9 +121,10 @@ def student_fields(data, previous=None):
     if sex is not None or previous is None or previous.get("sex") is not None:
         sex = choice(sex, ("male", "female"), "sex")
     return {
-        "full_name": text(data.get("full_name"), "student name", 240),
+        **student_name_fields(data, previous),
         "grade_level": text(data.get("grade_level"), "grade", 60),
         "section": text(data.get("section"), "section", 120),
+        "class_adviser": text(data.get("class_adviser", (previous or {}).get("class_adviser")), "class adviser", 240, False),
         "sex": sex,
         "age": age,
         "emergency_contact_name": text(data.get("emergency_contact_name"), "contact name", 240, False),

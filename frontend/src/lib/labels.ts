@@ -109,6 +109,8 @@ export const DOCUMENT_TYPES: { value: DocumentType; label: string }[] = [
   { value: 'call_slip', label: 'Call slip' },
   { value: 'waiver', label: 'Waiver' },
   { value: 'case_file', label: 'Case file' },
+  { value: 'good_moral_certificate', label: 'Good Moral Certificate' },
+  { value: 'incident_report', label: 'Incident Report' },
   { value: 'other', label: 'Other' },
 ]
 

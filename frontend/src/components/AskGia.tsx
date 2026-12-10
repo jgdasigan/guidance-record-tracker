@@ -207,7 +207,7 @@ export function AskGia() {
           <GiaIcon name="send" />
         </button>
       </form>
-      <footer className="gia-footer">Read-only guidance records. Chat clears when you refresh or sign out.</footer>
+      <footer className="gia-footer">Chats remain available for up to 24 hours. AI can make mistakes, so verify important information. Powered by LangChain and OpenRouter.</footer>
     </aside>
   )
 }

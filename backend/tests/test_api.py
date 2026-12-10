@@ -121,6 +121,57 @@ class ApiTests(unittest.TestCase):
         self.request("deleteCase", studentId=student, caseId=case)
         self.assertEqual(self.request("fetchAlerts")["items"], [])
 
+    def test_incident_report_draft_prefills_only_known_facts_from_the_selected_student_and_case(self):
+        student = self.create_student()
+        other_student = self.create_student("Another Student")
+        case = new_id()
+        self.request("createCase", studentId=student, id=case, input={
+            "title": "Sample case", "violations": ["other"], "sanctions": ["parent_conference"],
+            "narrative": "Private case narrative", "sanctionProgress": "pending", "occurredOn": "2026-12-10",
+            "perpetrator": "Sample Student", "victim": "Other Participant",
+        })
+        with patch("records.datetime", wraps=datetime) as clock:
+            clock.now.return_value = datetime(2026, 12, 10, 17, tzinfo=timezone.utc)
+            draft = self.request("fetchIncidentReportDraft", studentId=student, caseId=case)
+        values = draft["values"]
+        labels = {field["key"]: field["label"] for section in draft["sections"] for field in section["fields"]}
+        self.assertEqual(draft["schemaVersion"], 1)
+        self.assertEqual(set(labels), set(values))
+        self.assertEqual(labels["what_happened"], "What happened?")
+        self.assertEqual(values["report_date"], "2026-12-11")
+        self.assertEqual(values["incident_when"], "2026-12-10")
+        self.assertEqual(values["student_name"], "Sample Student")
+        self.assertEqual(values["grade_section"], "7 / Alpha")
+        self.assertEqual(values["age"], "12")
+        self.assertEqual(values["others_involved"], "Other Participant")
+        self.assertEqual(values["prepared_by"], "Sample Counselor")
+        self.assertEqual(values["what_happened"], "Private case narrative")
+        self.assertEqual(values["actions"], [])
+        self.assertEqual(values["attachments"], [])
+        for field in ("guardian_contact", "location", "witness_one", "reviewed_by", "acknowledged_on"):
+            self.assertEqual(values[field], "")
+        no_case = self.request("fetchIncidentReportDraft", studentId=student)["values"]
+        self.assertEqual(no_case["student_name"], values["student_name"])
+        self.assertEqual(no_case["what_happened"], "")
+        self.request("fetchIncidentReportDraft", studentId=other_student, caseId=case, expected=404)
+        self.request("fetchIncidentReportDraft", studentId=student, caseId="bad-id", expected=400)
+        self.request("fetchIncidentReportDraft", studentId=student, groups='["unapproved"]', expected=403)
+
+    def test_generated_pdfs_are_saved_in_student_documents_with_optional_case_link(self):
+        student, case = self.create_student(), new_id()
+        self.request("createCase", studentId=student, id=case, input={
+            "title": "Sample case", "violations": ["other"], "sanctionProgress": "pending",
+        })
+        self.request("updateStudentStatus", studentId=student, status="cleared", description="Reviewed")
+        incident, certificate = new_id(), new_id()
+        self.upload(student, incident, docType="incident_report", title="Incident Report", caseHistoryId=case)
+        self.upload(student, certificate, docType="good_moral_certificate", title="Good Moral Certificate")
+        documents = {row["id"]: row for row in self.request("fetchStudentDetail", studentId=student)["documents"]}
+        self.assertEqual(documents[incident]["doc_type"], "incident_report")
+        self.assertEqual(documents[incident]["case_history_id"], case)
+        self.assertEqual(documents[certificate]["doc_type"], "good_moral_certificate")
+        self.assertIsNone(documents[certificate]["case_history_id"])
+
     def test_batch_is_validated_and_retries_do_not_duplicate_history(self):
         row = {"id": new_id(), "input": student_data()}
         invalid = {"id": new_id(), "input": {**student_data(), "age": True}}
@@ -130,6 +181,52 @@ class ApiTests(unittest.TestCase):
         self.request("createStudents", students=[row])
         events = self.request("fetchStudentDetail", studentId=row["id"])["events"]
         self.assertEqual(len(events), 1)
+
+    def test_batch_import_saves_separate_name_parts_and_derives_the_display_name(self):
+        student = new_id()
+        names = {"last_name": "SAMPLE", "first_name": "ANA PAULA", "middle_name": "P."}
+        self.request("createStudents", students=[{"id": student, "input": {**student_data("Wrong name"), **names}}])
+
+        def name_fields():
+            saved = next(item for item in self.request("fetchStudents")["items"] if item["id"] == student)
+            return {key: saved[key] for key in (*names, "full_name")}
+
+        full_name = "SAMPLE, ANA PAULA, P."
+        self.assertEqual(name_fields(), {**names, "full_name": full_name})
+        self.request("updateStudent", studentId=student, input=student_data(full_name))
+        self.assertEqual(name_fields(), {**names, "full_name": full_name})
+        self.request("updateStudent", studentId=student, input={**student_data(), "first_name": "Incomplete"}, expected=400)
+        self.assertEqual(name_fields(), {**names, "full_name": full_name})
+        self.request("updateStudent", studentId=student, input={**student_data(), **names, "middle_name": None})
+        self.assertEqual(name_fields(), {**names, "middle_name": None, "full_name": "SAMPLE, ANA PAULA"})
+        self.request("updateStudent", studentId=student, input=student_data("Another Name"))
+        self.assertEqual(name_fields(), {**dict.fromkeys(names), "full_name": "Another Name"})
+
+    def test_class_adviser_is_saved_and_can_be_changed_or_cleared(self):
+        student = new_id()
+        input_data = student_data()
+        row = {"id": student, "input": {**input_data, "class_adviser": "  María P. Niño  "}}
+        self.request("createStudents", students=[row])
+        self.request("createStudents", students=[row])
+
+        def adviser():
+            return next(item["class_adviser"] for item in self.request("fetchStudents")["items"] if item["id"] == student)
+
+        self.assertEqual(adviser(), "María P. Niño")
+        self.request("updateStudent", studentId=student, input=input_data)
+        self.assertEqual(adviser(), "María P. Niño")
+        self.request("updateStudent", studentId=student, input={**input_data, "class_adviser": "New Adviser"})
+        self.assertEqual(adviser(), "New Adviser")
+        self.request("updateStudent", studentId=student, input={**input_data, "class_adviser": None})
+        self.assertIsNone(adviser())
+        self.request("updateStudent", studentId=student, input={**input_data, "class_adviser": 23}, expected=400)
+
+    def test_legacy_record_without_class_adviser_returns_null(self):
+        student = self.create_student()
+        original = self.store.get("students", student)
+        legacy = {key: value for key, value in original.items() if key != "class_adviser"}
+        self.store.commit(self.store.put(legacy, original))
+        self.assertIsNone(self.request("fetchStudents")["items"][0]["class_adviser"])
 
     def test_edit_window_and_attribution_are_server_enforced(self):
         student = self.create_student()

@@ -122,27 +122,6 @@ export function optionalLetters(value: string, label: string): string | null {
   return trimmed
 }
 
-export function composeFullName(firstName: string, middleName: string, lastName: string): string {
-  return [firstName, middleName, lastName].map((part) => part.trim()).filter(Boolean).join(' ')
-}
-
-// Student names are stored as one string, so editing an existing record has to
-// guess the last/first/middle split back out. Heuristic: the last word is the
-// last name, and a trailing single letter (with or without a period) before it
-// is a middle initial. This mis-splits multi-word last names (e.g. "Dela Cruz"
-// lands partly in the first-name field) since that structure isn't recoverable
-// from a flat string - counselors can fix it up in the form when it happens.
-export function splitFullName(fullName: string): { firstName: string; middleName: string; lastName: string } {
-  const tokens = fullName.trim().split(/\s+/).filter(Boolean)
-  if (tokens.length === 0) return { firstName: '', middleName: '', lastName: '' }
-  const lastName = tokens.pop() ?? ''
-  let middleName = ''
-  if (tokens.length > 0 && /^[A-Za-zÀ-ÖØ-öø-ÿ]\.?$/.test(tokens[tokens.length - 1])) {
-    middleName = tokens.pop() ?? ''
-  }
-  return { firstName: tokens.join(' '), middleName, lastName }
-}
-
 export function recorded(value: string | number | null | undefined): string {
   if (value == null || String(value).trim() === '') return 'Not recorded'
   return String(value)

@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { StudentBreadcrumbs } from '../components/StudentBreadcrumbs.tsx'
 import { useAuth } from '../auth/AuthContext.tsx'
+import { DateInput } from '../components/DateInput.tsx'
 import { PdfResult } from '../components/PdfResult.tsx'
 import { Banner, Field, PageHeader } from '../components/ui.tsx'
 import { insertCallSlip, updateCallSlip, uploadStudentFile } from '../lib/api.ts'
@@ -41,7 +43,7 @@ export function CallSlipPage() {
     return (
       <div className="page">
         <p>This student is not in your records.</p>
-        <Link to="/">Back to students</Link>
+        <Link to="/students">Back to students</Link>
       </div>
     )
   }
@@ -139,21 +141,14 @@ export function CallSlipPage() {
   }
 
   return (
-    <div className="page narrow">
-      <p className="back"><Link to={`/students/${student.id}`}>Back to {student.full_name}</Link></p>
+    <div className="page narrow student-document">
+      <StudentBreadcrumbs student={student} documentTitle="Call slip" />
       <PageHeader
         title="Call slip"
         lede="Choose when the student should report to the office. The form fills in their record, then you can print it or attach the PDF."
       />
       <form className="panel" onSubmit={(event) => void createPreview(event)}>
-        <Field label="Date and time">
-          <input
-            type="datetime-local"
-            value={scheduledLocal}
-            onChange={(event) => setScheduledLocal(event.target.value)}
-            required
-          />
-        </Field>
+        <DateInput label="Date and time" value={scheduledLocal} onValueChange={setScheduledLocal} withTime required />
         <Field label="Parent or guardian">
           <input value={guardianName} onChange={(event) => setGuardianName(event.target.value)} required />
         </Field>

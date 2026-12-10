@@ -1,8 +1,11 @@
-import { Fragment, useCallback, useEffect, useState, type FormEvent } from 'react'
+import { Fragment, useCallback, useEffect, useId, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext.tsx'
+import { DateInput } from '../components/DateInput.tsx'
+import { Modal, useModal } from '../components/Modal.tsx'
+import { StudentBreadcrumbs } from '../components/StudentBreadcrumbs.tsx'
 import { useAnimatedDismiss } from '../components/useAnimatedDismiss.ts'
-import { Banner, Field, FilePicker, OpenFileButton, PageHeader, SavedFiles, StatusPill, useEditWindow } from '../components/ui.tsx'
+import { Banner, Field, FilePicker, OpenFileButton, SavedFiles, StatusPill, useEditWindow } from '../components/ui.tsx'
 import {
   createCase,
   createPlan,
@@ -27,7 +30,6 @@ import {
 } from '../lib/api.ts'
 import { ATTACHABLE_ACCEPT, ATTACHABLE_EXTENSIONS } from '../lib/files.ts'
 import {
-  composeFullName,
   dateTimeLocalValue,
   formatDateOnly,
   formatTimestamp,
@@ -41,7 +43,6 @@ import {
   requiredSex,
   requiredText,
   sanitizeLetters,
-  splitFullName,
   todayInputValue,
 } from '../lib/format.ts'
 import {
@@ -58,6 +59,7 @@ import {
   STATUS_OPTIONS,
   VIOLATION_OPTIONS,
 } from '../lib/labels.ts'
+import { formatStudentName, studentNameParts } from '../lib/studentName.ts'
 import { useOffice } from '../office/OfficeContext.tsx'
 import type {
   ActionPlan,
@@ -106,7 +108,7 @@ export function StudentRecord() {
     return (
       <div className="page">
         <p>This student is not in your records.</p>
-        <Link to="/">Back to students</Link>
+        <Link to="/students">Back to students</Link>
       </div>
     )
   }
@@ -114,30 +116,35 @@ export function StudentRecord() {
   const studentAlert = openAlerts.find((alert) => alert.student_id === student.id)
 
   return (
-    <div className="page">
-      <p className="back"><Link to="/">All students</Link></p>
-      <PageHeader
-        title={student.full_name}
-        lede={[
-          `${student.grade_level} - ${student.section}`,
-          student.sex ? sexLabel(student.sex) : null,
-          student.age == null ? null : `Age ${student.age}`,
-        ].filter(Boolean).join(' · ')}
-        actions={
-          <>
-            <Link className="btn btn-primary" to={`/students/${student.id}/call-slip`}>Call slip</Link>
-            <Link className="btn btn-ghost" to={`/students/${student.id}/waiver`}>Waiver</Link>
-          </>
-        }
-      />
+    <div className="page student-record">
+      <StudentBreadcrumbs student={student} />
+      <header className="page-header record-hero">
+        <div className="record-identity">
+          <span className="student-avatar" aria-hidden="true">
+            <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="8" r="3.5" />
+              <path d="M5 21v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1" />
+            </svg>
+          </span>
+          <div>
+            <p className="eyebrow">Student record</p>
+            <h1>{student.full_name}</h1>
+            <ul className="record-metadata">
+              <li>Grade {student.grade_level} · {student.section}</li>
+              {student.sex ? <li>{sexLabel(student.sex)}</li> : null}
+              {student.age != null ? <li>Age {student.age}</li> : null}
+            </ul>
+          </div>
+        </div>
+      </header>
       {studentAlert ? (
         <Banner tone="warn">This student requires a parent conference. Alerted {formatTimestamp(studentAlert.created_at)}.</Banner>
       ) : null}
-      <section className="panel">
+      <section className="panel record-status">
         <div className="status-heading">
           <div className="status-title">
             <h2>Status</h2>
-            <StatusPill status={student.status} large />
+            <StatusPill status={student.status} />
           </div>
           <button type="button" className="btn btn-primary" onClick={() => setStatusOpen(true)}>
             Update status
@@ -145,7 +152,7 @@ export function StudentRecord() {
         </div>
         <p className="muted">{statusHint(student.status)}</p>
         {detail && detail.events.length > 0 ? (
-          <ol className="timeline">
+          <ol className="timeline" aria-label="Status history">
             {detail.events.map((event) => (
               <li key={event.id} className="timeline-item">
                 <span className="timeline-rail" aria-hidden="true">
@@ -214,12 +221,11 @@ function StatusDialog({
   const [description, setDescription] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const { dismiss, closing, ref } = useAnimatedDismiss<HTMLDivElement>()
-  const cancel = () => { if (!busy) dismiss(onClose) }
+  const modal = useModal(onClose, busy)
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
-    if (busy || closing) return
+    if (busy || modal.closing) return
     setError(null)
     if (next === current) {
       setError('Choose a different status.')
@@ -229,7 +235,7 @@ function StatusDialog({
       const note = requiredText(description, 'Description')
       setBusy(true)
       await onSave(next, note)
-      dismiss(onClose)
+      modal.close()
     } catch (caught) {
       setError(messageFrom(caught))
       setBusy(false)
@@ -237,43 +243,45 @@ function StatusDialog({
   }
 
   return (
-    <div ref={ref} className="modal-back" data-closing={closing || undefined} role="presentation" onMouseDown={cancel}>
-      <div
-        className="modal"
-        inert={closing}
-        role="dialog"
-        aria-labelledby="status-dialog-title"
-        onMouseDown={(event) => event.stopPropagation()}
-      >
-        <h2 id="status-dialog-title">Update status</h2>
-        <form onSubmit={(event) => void onSubmit(event)}>
-          <Field label="Status">
-            <select value={next} onChange={(event) => setNext(event.target.value as GuidanceStatus)}>
-              {STATUS_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
-              ))}
-            </select>
-          </Field>
-          <p className="muted">{statusHint(next)}</p>
-          <Field label="Description">
-            <textarea
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-              rows={4}
-              required
-            />
-          </Field>
-          {error ? <Banner tone="error">{error}</Banner> : null}
-          <div className="form-actions">
-            <button type="button" className="btn btn-ghost" onClick={cancel} disabled={busy}>Cancel</button>
-            <button type="submit" className="btn btn-primary" disabled={busy}>
-              {busy ? 'Saving…' : 'Save'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+    <Modal
+      dialog={modal}
+      title="Update status"
+      description="Choose a new guidance status and add a note for the student's history."
+      size="compact"
+      onSubmit={(event) => void onSubmit(event)}
+      actions={
+        <>
+          <button type="button" className="btn btn-ghost" onClick={modal.cancel} disabled={busy}>Cancel</button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+        </>
+      }
+    >
+      <Field label="Status">
+        <select value={next} onChange={(event) => setNext(event.target.value as GuidanceStatus)}>
+          {STATUS_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>{option.label}</option>
+          ))}
+        </select>
+      </Field>
+      <p className="muted">{statusHint(next)}</p>
+      <Field label="Description">
+        <textarea value={description} onChange={(event) => setDescription(event.target.value)} rows={4} required />
+      </Field>
+      {error ? <Banner tone="error">{error}</Banner> : null}
+    </Modal>
   )
+}
+
+function useInlineEditor() {
+  const [editing, setEditing] = useState(false)
+  const { dismiss, closing, ref } = useAnimatedDismiss<HTMLFormElement>()
+
+  return {
+    editing,
+    openEditor: () => setEditing(true),
+    closeEditor: () => dismiss(() => setEditing(false)),
+    editorProps: { ref, className: 'inline-editor', 'data-closing': closing || undefined, inert: closing },
+  }
 }
 
 function InfoSection({
@@ -283,13 +291,14 @@ function InfoSection({
   student: Student
   onSaved: () => Promise<void>
 }) {
-  const [editing, setEditing] = useState(false)
-  const initialName = splitFullName(student.full_name)
-  const [lastName, setLastName] = useState(initialName.lastName)
-  const [firstName, setFirstName] = useState(initialName.firstName)
-  const [middleName, setMiddleName] = useState(initialName.middleName)
+  const { editing, openEditor, closeEditor, editorProps } = useInlineEditor()
+  const initialName = studentNameParts(student)
+  const [lastName, setLastName] = useState(initialName.last_name)
+  const [firstName, setFirstName] = useState(initialName.first_name)
+  const [middleName, setMiddleName] = useState(initialName.middle_name ?? '')
   const [gradeLevel, setGradeLevel] = useState(student.grade_level)
   const [section, setSection] = useState(student.section)
+  const [classAdviser, setClassAdviser] = useState(student.class_adviser ?? '')
   const [sex, setSex] = useState<StudentSex | ''>(student.sex ?? '')
   const [age, setAge] = useState(student.age == null ? '' : String(student.age))
   const [contactName, setContactName] = useState(
@@ -305,12 +314,13 @@ function InfoSection({
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
-    const parsedName = splitFullName(student.full_name)
-    setLastName(parsedName.lastName)
-    setFirstName(parsedName.firstName)
-    setMiddleName(parsedName.middleName)
+    const name = studentNameParts(student)
+    setLastName(name.last_name)
+    setFirstName(name.first_name)
+    setMiddleName(name.middle_name ?? '')
     setGradeLevel(student.grade_level)
     setSection(student.section)
+    setClassAdviser(student.class_adviser ?? '')
     setSex(student.sex ?? '')
     setAge(student.age == null ? '' : String(student.age))
     setContactName(student.emergency_contact_name ?? '')
@@ -324,14 +334,17 @@ function InfoSection({
     setError(null)
 
     try {
+      const name = {
+        first_name: requiredLetters(firstName, 'First name'),
+        middle_name: optionalLetters(middleName, 'Middle name'),
+        last_name: requiredLetters(lastName, 'Last name'),
+      }
       const input: StudentInput = {
-        full_name: composeFullName(
-          requiredLetters(firstName, 'First name'),
-          optionalLetters(middleName, 'Middle name') ?? '',
-          requiredLetters(lastName, 'Last name'),
-        ),
+        ...name,
+        full_name: formatStudentName(name),
         grade_level: requiredText(gradeLevel, 'Grade'),
         section: requiredText(section, 'Section'),
+        class_adviser: optionalText(classAdviser),
         sex: requiredSex(sex),
         age: parseOptionalAge(age),
         emergency_contact_name: optionalLetters(contactName, 'Emergency contact'),
@@ -341,7 +354,7 @@ function InfoSection({
 
       await updateStudent(student.id, input)
       await onSaved()
-      setEditing(false)
+      closeEditor()
     } catch (caught) {
       setError(messageFrom(caught))
     } finally {
@@ -357,14 +370,15 @@ function InfoSection({
         <button
           type="button"
           className="btn btn-ghost"
-          onClick={() => setEditing((open) => !open)}
+          onClick={editing ? closeEditor : openEditor}
+          disabled={busy}
         >
           {editing ? 'Close' : 'Edit'}
         </button>
       </div>
 
       {editing ? (
-        <form onSubmit={(event) => void onSubmit(event)}>
+        <form {...editorProps} onSubmit={(event) => void onSubmit(event)}>
           <div className="split">
             <Field label="Last name">
               <input
@@ -449,6 +463,9 @@ function InfoSection({
             </Field>
           </div>
 
+          <Field label="Class adviser">
+            <input value={classAdviser} onChange={(event) => setClassAdviser(event.target.value)} maxLength={240} />
+          </Field>
           <Field label="Emergency contact">
             <input
               value={contactName}
@@ -470,7 +487,6 @@ function InfoSection({
                   )
                 }
                 placeholder="e.g. 09171234567"
-                required
                 minLength={11}
                 maxLength={11}
                 pattern="[0-9]{11}"
@@ -499,15 +515,17 @@ function InfoSection({
           </button>
         </form>
       ) : (
-        <dl className="info-grid">
+        <dl className="info-grid record-info">
           <dt>Name</dt>
           <dd>{student.full_name}</dd>
           <dt>Grade</dt>
           <dd>{student.grade_level}</dd>
           <dt>Section</dt>
           <dd>{student.section}</dd>
+          <dt>Class adviser</dt>
+          <dd>{recorded(student.class_adviser)}</dd>
           <dt>Age</dt>
-          <dd>{student.age}</dd>
+          <dd>{recorded(student.age)}</dd>
           <dt>Sex</dt>
           <dd>{sexLabel(student.sex)}</dd>
 
@@ -610,7 +628,7 @@ function CasesSection({
   return (
     <section className="panel">
       <h2>Case history</h2>
-      {detail.cases.length === 0 ? <p className="muted">No cases yet.</p> : (
+      {detail.cases.length === 0 ? <p className="record-empty">No cases yet.</p> : (
         <ul className="entries">
           {detail.cases.map((item) => (
             <CaseEntry
@@ -627,9 +645,7 @@ function CasesSection({
         <summary>Add a case</summary>
         <form onSubmit={(event) => void onSubmit(event)}>
           <Field label="Title"><input value={title} onChange={(event) => setTitle(event.target.value)} required /></Field>
-          <Field label="Date">
-            <input type="date" value={occurredOn} onChange={(event) => setOccurredOn(event.target.value)} />
-          </Field>
+          <DateInput label="Date" value={occurredOn} onValueChange={setOccurredOn} />
           <ChoiceGrid
             legend="Case — select all violations that apply"
             options={VIOLATION_OPTIONS}
@@ -813,7 +829,7 @@ function PlansSection({
   return (
     <section className="panel">
       <h2>Action plan</h2>
-      {detail.plans.length === 0 ? <p className="muted">No goals yet.</p> : (
+      {detail.plans.length === 0 ? <p className="record-empty">No goals yet.</p> : (
         <ul className="entries">
           {detail.plans.map((plan) => (
             <PlanEntry key={plan.id} plan={plan} onChanged={onChanged} onStatus={(next) => changeStatus(plan.id, next)} />
@@ -826,9 +842,7 @@ function PlansSection({
           <Field label="Goal">
             <textarea value={goal} onChange={(event) => setGoal(event.target.value)} rows={3} required />
           </Field>
-          <Field label="Target date">
-            <input type="date" value={targetDate} onChange={(event) => setTargetDate(event.target.value)} />
-          </Field>
+          <DateInput label="Target date" value={targetDate} onValueChange={setTargetDate} />
           {error ? <Banner tone="error">{error}</Banner> : null}
           <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save goal'}</button>
         </form>
@@ -876,7 +890,7 @@ function SessionsSection({
   return (
     <section className="panel">
       <h2>Session logs</h2>
-      {detail.sessions.length === 0 ? <p className="muted">No sessions yet.</p> : (
+      {detail.sessions.length === 0 ? <p className="record-empty">No sessions yet.</p> : (
         <ul className="entries">
           {detail.sessions.map((session) => (
             <SessionEntry key={session.id} session={session} onChanged={onChanged} />
@@ -887,9 +901,7 @@ function SessionsSection({
         <summary>Add a session</summary>
         <form onSubmit={(event) => void onSubmit(event)}>
           <div className="split">
-            <Field label="Date">
-              <input type="date" value={sessionDate} onChange={(event) => setSessionDate(event.target.value)} required />
-            </Field>
+            <DateInput label="Date" value={sessionDate} onValueChange={setSessionDate} required />
             <Field label="Type">
               <select value={sessionType} onChange={(event) => setSessionType(event.target.value as SessionType)}>
                 {SESSION_TYPES.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
@@ -905,6 +917,67 @@ function SessionsSection({
       </details>
     </section>
   )
+}
+
+const DOCUMENT_OPTIONS = [
+  { route: 'good-moral', label: 'Good Moral Certificate', description: 'Certify the student’s good moral character.' },
+  { route: 'incident-report', label: 'Incident Report', description: 'Prepare a report from the student’s case details.' },
+  { route: 'call-slip', label: 'Call Slip', description: 'Schedule a visit to the guidance office.' },
+  { route: 'waiver', label: 'Waiver', description: 'Prepare a consent form.' },
+]
+
+function DocumentChooser({ student }: { student: Student }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button type="button" className="btn btn-primary" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        Generate Documents
+      </button>
+      {open ? <DocumentChooserDialog student={student} onClose={() => setOpen(false)} /> : null}
+    </>
+  )
+}
+
+function DocumentChooserDialog({ student, onClose }: { student: Student; onClose: () => void }) {
+  const modal = useModal(onClose)
+  return (
+    <Modal dialog={modal} title="Generate Documents" description={student.full_name}>
+      <div className="document-options">
+        {DOCUMENT_OPTIONS.map(({ route, label, description }) => {
+          const eligible = route !== 'good-moral' || student.status === 'cleared'
+          return (
+            <DocumentOption key={route} label={label}
+              to={eligible ? `/students/${student.id}/${route}` : undefined}
+              description={eligible ? description : 'Available when the student is cleared.'}
+            />
+          )
+        })}
+      </div>
+    </Modal>
+  )
+}
+
+function DocumentOption({ label, description, to }: { label: string; description: string; to?: string }) {
+  const descriptionId = useId()
+  const content = (
+    <>
+      <span className="document-option-icon" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M7 3h7l4 4v14H7zM14 3v5h4M10 12h5m-5 4h5" />
+        </svg>
+      </span>
+      <span><strong>{label}</strong><small id={descriptionId}>{description}</small></span>
+      {to ? (
+        <svg className="document-option-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M5 12h14m-5-5 5 5-5 5" />
+        </svg>
+      ) : null}
+    </>
+  )
+  const props = { className: 'document-option', 'aria-label': label, 'aria-describedby': descriptionId }
+  return to
+    ? <Link {...props} to={to}>{content}</Link>
+    : <button {...props} type="button" disabled>{content}</button>
 }
 
 function DocumentsSection({
@@ -959,14 +1032,10 @@ function DocumentsSection({
     <section className="panel">
       <div className="section-head">
         <h2>Documents</h2>
-        {student.status === 'cleared' ? (
-          <Link className="btn btn-primary" to={`/students/${student.id}/good-moral`}>
-            Generate Good Moral Certificate
-          </Link>
-        ) : null}
+        <DocumentChooser student={student} />
       </div>
       <h3>Call slips</h3>
-      {detail.callSlips.length === 0 ? <p className="muted">No call slips yet.</p> : (
+      {detail.callSlips.length === 0 ? <p className="record-empty">No call slips yet.</p> : (
         <ul className="entries">
           {detail.callSlips.map((slip) => (
             <CallSlipEntry key={slip.id} slip={slip} onChanged={onChanged} />
@@ -974,7 +1043,7 @@ function DocumentsSection({
         </ul>
       )}
       <h3>Waivers</h3>
-      {detail.waivers.length === 0 ? <p className="muted">No waivers yet.</p> : (
+      {detail.waivers.length === 0 ? <p className="record-empty">No waivers yet.</p> : (
         <ul className="entries">
           {detail.waivers.map((waiver) => (
             <WaiverEntry key={waiver.id} waiver={waiver} onChanged={onChanged} />
@@ -982,7 +1051,7 @@ function DocumentsSection({
         </ul>
       )}
       <h3>Files</h3>
-      {detail.documents.length === 0 ? <p className="muted">No files yet.</p> : (
+      {detail.documents.length === 0 ? <p className="record-empty">No files yet.</p> : (
         <ul className="entries">
           {detail.documents.map((document) => (
             <DocumentEntry key={document.id} document={document} onChanged={onChanged} />
@@ -1090,7 +1159,7 @@ function CaseEntry({
   documents: GuidanceDocument[]
   onChanged: () => Promise<void>
 }) {
-  const [editing, setEditing] = useState(false)
+  const { editing, openEditor, closeEditor, editorProps } = useInlineEditor()
   const [title, setTitle] = useState(item.title)
   const [violations, setViolations] = useState<ViolationType[]>(item.violations)
   const [sanctions, setSanctions] = useState<SanctionType[]>(item.sanctions)
@@ -1118,7 +1187,7 @@ function CaseEntry({
     setAdditionalNotes(item.additional_notes ?? '')
     setFiles([])
     setError(null)
-    setEditing(true)
+    openEditor()
   }
 
   async function onSave(event: FormEvent) {
@@ -1152,7 +1221,7 @@ function CaseEntry({
           caseHistoryId: item.id,
         })
       }
-      setEditing(false)
+      closeEditor()
       setFiles([])
       await onChanged()
     } catch (caught) {
@@ -1165,11 +1234,9 @@ function CaseEntry({
   return (
     <li>
       {editing ? (
-        <form onSubmit={(event) => void onSave(event)}>
+        <form {...editorProps} onSubmit={(event) => void onSave(event)}>
           <Field label="Title"><input value={title} onChange={(event) => setTitle(event.target.value)} required /></Field>
-          <Field label="Date">
-            <input type="date" value={occurredOn} onChange={(event) => setOccurredOn(event.target.value)} />
-          </Field>
+          <DateInput label="Date" value={occurredOn} onValueChange={setOccurredOn} />
           <ChoiceGrid
             legend="Case — select all violations that apply"
             options={VIOLATION_OPTIONS}
@@ -1231,7 +1298,7 @@ function CaseEntry({
           />
           {error ? <Banner tone="error">{error}</Banner> : null}
           <div className="form-actions">
-            <button type="button" className="btn btn-ghost" onClick={() => setEditing(false)} disabled={busy}>Cancel</button>
+            <button type="button" className="btn btn-ghost" onClick={closeEditor} disabled={busy}>Cancel</button>
             <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
           </div>
         </form>
@@ -1304,7 +1371,7 @@ function PlanEntry({
 }) {
   const { studentId = '' } = useParams()
   const editable = useEditWindow(plan.created_at)
-  const [editing, setEditing] = useState(false)
+  const { editing, openEditor, closeEditor, editorProps } = useInlineEditor()
   const [goal, setGoal] = useState(plan.goal)
   const [targetDate, setTargetDate] = useState(plan.target_date ?? '')
   const [error, setError] = useState<string | null>(null)
@@ -1320,7 +1387,7 @@ function PlanEntry({
         status: plan.status,
         targetDate: targetDate || null,
       })
-      setEditing(false)
+      closeEditor()
       await onChanged()
     } catch (caught) {
       setError(messageFrom(caught))
@@ -1332,17 +1399,15 @@ function PlanEntry({
   return (
     <li>
       {editing ? (
-        <form onSubmit={(event) => void onSave(event)}>
+        <form {...editorProps} onSubmit={(event) => void onSave(event)}>
           <Field label="Goal">
             <textarea value={goal} onChange={(event) => setGoal(event.target.value)} rows={3} required />
           </Field>
           <StatusSelect value={plan.status} disabled={!editable || busy} onChange={(next) => void onStatus(next)} />
-          <Field label="Target date">
-            <input type="date" value={targetDate} onChange={(event) => setTargetDate(event.target.value)} />
-          </Field>
+          <DateInput label="Target date" value={targetDate} onValueChange={setTargetDate} />
           {error ? <Banner tone="error">{error}</Banner> : null}
           <div className="form-actions">
-            <button type="button" className="btn btn-ghost" onClick={() => setEditing(false)} disabled={busy}>Cancel</button>
+            <button type="button" className="btn btn-ghost" onClick={closeEditor} disabled={busy}>Cancel</button>
             <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
           </div>
         </form>
@@ -1356,7 +1421,7 @@ function PlanEntry({
               onEdit={() => {
                 setGoal(plan.goal)
                 setTargetDate(plan.target_date ?? '')
-                setEditing(true)
+                openEditor()
               }}
               onDelete={async () => {
                 await deletePlan(studentId, plan.id)
@@ -1374,7 +1439,7 @@ function PlanEntry({
 
 function SessionEntry({ session, onChanged }: { session: SessionLog; onChanged: () => Promise<void> }) {
   const { studentId = '' } = useParams()
-  const [editing, setEditing] = useState(false)
+  const { editing, openEditor, closeEditor, editorProps } = useInlineEditor()
   const [sessionDate, setSessionDate] = useState(session.session_date)
   const [sessionType, setSessionType] = useState<SessionType>(session.session_type)
   const [notes, setNotes] = useState(session.notes)
@@ -1391,7 +1456,7 @@ function SessionEntry({ session, onChanged }: { session: SessionLog; onChanged: 
         sessionType,
         notes: requiredText(notes, 'Notes'),
       })
-      setEditing(false)
+      closeEditor()
       await onChanged()
     } catch (caught) {
       setError(messageFrom(caught))
@@ -1403,11 +1468,9 @@ function SessionEntry({ session, onChanged }: { session: SessionLog; onChanged: 
   return (
     <li>
       {editing ? (
-        <form onSubmit={(event) => void onSave(event)}>
+        <form {...editorProps} onSubmit={(event) => void onSave(event)}>
           <div className="split">
-            <Field label="Date">
-              <input type="date" value={sessionDate} onChange={(event) => setSessionDate(event.target.value)} required />
-            </Field>
+            <DateInput label="Date" value={sessionDate} onValueChange={setSessionDate} required />
             <Field label="Type">
               <select value={sessionType} onChange={(event) => setSessionType(event.target.value as SessionType)}>
                 {SESSION_TYPES.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
@@ -1419,7 +1482,7 @@ function SessionEntry({ session, onChanged }: { session: SessionLog; onChanged: 
           </Field>
           {error ? <Banner tone="error">{error}</Banner> : null}
           <div className="form-actions">
-            <button type="button" className="btn btn-ghost" onClick={() => setEditing(false)} disabled={busy}>Cancel</button>
+            <button type="button" className="btn btn-ghost" onClick={closeEditor} disabled={busy}>Cancel</button>
             <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
           </div>
         </form>
@@ -1434,7 +1497,7 @@ function SessionEntry({ session, onChanged }: { session: SessionLog; onChanged: 
                 setSessionDate(session.session_date)
                 setSessionType(session.session_type)
                 setNotes(session.notes)
-                setEditing(true)
+                openEditor()
               }}
               onDelete={async () => {
                 await deleteSession(studentId, session.id)
@@ -1452,7 +1515,7 @@ function SessionEntry({ session, onChanged }: { session: SessionLog; onChanged: 
 
 function DocumentEntry({ document, onChanged }: { document: GuidanceDocument; onChanged: () => Promise<void> }) {
   const { studentId = '' } = useParams()
-  const [editing, setEditing] = useState(false)
+  const { editing, openEditor, closeEditor, editorProps } = useInlineEditor()
   const [title, setTitle] = useState(document.title)
   const [docType, setDocType] = useState<DocumentType>(document.doc_type)
   const [description, setDescription] = useState(document.description ?? '')
@@ -1469,7 +1532,7 @@ function DocumentEntry({ document, onChanged }: { document: GuidanceDocument; on
         docType,
         description: description.trim() || null,
       })
-      setEditing(false)
+      closeEditor()
       await onChanged()
     } catch (caught) {
       setError(messageFrom(caught))
@@ -1489,7 +1552,7 @@ function DocumentEntry({ document, onChanged }: { document: GuidanceDocument; on
       />
       <div>
         {editing ? (
-          <form onSubmit={(event) => void onSave(event)}>
+          <form {...editorProps} onSubmit={(event) => void onSave(event)}>
             <Field label="Title"><input value={title} onChange={(event) => setTitle(event.target.value)} required /></Field>
             <Field label="Type">
               <select value={docType} onChange={(event) => setDocType(event.target.value as DocumentType)}>
@@ -1501,7 +1564,7 @@ function DocumentEntry({ document, onChanged }: { document: GuidanceDocument; on
             </Field>
             {error ? <Banner tone="error">{error}</Banner> : null}
             <div className="form-actions">
-              <button type="button" className="btn btn-ghost" onClick={() => setEditing(false)} disabled={busy}>Cancel</button>
+              <button type="button" className="btn btn-ghost" onClick={closeEditor} disabled={busy}>Cancel</button>
               <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
             </div>
           </form>
@@ -1516,7 +1579,7 @@ function DocumentEntry({ document, onChanged }: { document: GuidanceDocument; on
                   setTitle(document.title)
                   setDocType(document.doc_type)
                   setDescription(document.description ?? '')
-                  setEditing(true)
+                  openEditor()
                 }}
                 onDelete={async () => {
                   await deleteStudentFile(studentId, document.id)
@@ -1535,7 +1598,7 @@ function DocumentEntry({ document, onChanged }: { document: GuidanceDocument; on
 
 function CallSlipEntry({ slip, onChanged }: { slip: CallSlip; onChanged: () => Promise<void> }) {
   const { studentId = '' } = useParams()
-  const [editing, setEditing] = useState(false)
+  const { editing, openEditor, closeEditor, editorProps } = useInlineEditor()
   const [scheduledLocal, setScheduledLocal] = useState(dateTimeLocalValue(slip.scheduled_at))
   const [guardianName, setGuardianName] = useState(slip.guardian_name)
   const [reason, setReason] = useState(slip.reason)
@@ -1554,7 +1617,7 @@ function CallSlipEntry({ slip, onChanged }: { slip: CallSlip; onChanged: () => P
         guardianName: requiredText(guardianName, 'Guardian'),
         reason: requiredText(reason, 'Reason'),
       })
-      setEditing(false)
+      closeEditor()
       await onChanged()
     } catch (caught) {
       setError(messageFrom(caught))
@@ -1566,10 +1629,8 @@ function CallSlipEntry({ slip, onChanged }: { slip: CallSlip; onChanged: () => P
   return (
     <li>
       {editing ? (
-        <form onSubmit={(event) => void onSave(event)}>
-          <Field label="Schedule">
-            <input type="datetime-local" value={scheduledLocal} onChange={(event) => setScheduledLocal(event.target.value)} required />
-          </Field>
+        <form {...editorProps} onSubmit={(event) => void onSave(event)}>
+          <DateInput label="Schedule" value={scheduledLocal} onValueChange={setScheduledLocal} withTime required />
           <Field label="Guardian">
             <input value={guardianName} onChange={(event) => setGuardianName(event.target.value)} required />
           </Field>
@@ -1578,7 +1639,7 @@ function CallSlipEntry({ slip, onChanged }: { slip: CallSlip; onChanged: () => P
           </Field>
           {error ? <Banner tone="error">{error}</Banner> : null}
           <div className="form-actions">
-            <button type="button" className="btn btn-ghost" onClick={() => setEditing(false)} disabled={busy}>Cancel</button>
+            <button type="button" className="btn btn-ghost" onClick={closeEditor} disabled={busy}>Cancel</button>
             <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
           </div>
         </form>
@@ -1595,7 +1656,7 @@ function CallSlipEntry({ slip, onChanged }: { slip: CallSlip; onChanged: () => P
                   setScheduledLocal(dateTimeLocalValue(slip.scheduled_at))
                   setGuardianName(slip.guardian_name)
                   setReason(slip.reason)
-                  setEditing(true)
+                  openEditor()
                 }}
                 onDelete={async () => {
                   await deleteCallSlip(studentId, slip.id)
@@ -1614,7 +1675,7 @@ function CallSlipEntry({ slip, onChanged }: { slip: CallSlip; onChanged: () => P
 
 function WaiverEntry({ waiver, onChanged }: { waiver: WaiverRecord; onChanged: () => Promise<void> }) {
   const { studentId = '' } = useParams()
-  const [editing, setEditing] = useState(false)
+  const { editing, openEditor, closeEditor, editorProps } = useInlineEditor()
   const [guardianName, setGuardianName] = useState(waiver.guardian_name)
   const [purpose, setPurpose] = useState(waiver.purpose)
   const [error, setError] = useState<string | null>(null)
@@ -1629,7 +1690,7 @@ function WaiverEntry({ waiver, onChanged }: { waiver: WaiverRecord; onChanged: (
         guardianName: requiredText(guardianName, 'Guardian'),
         purpose: requiredText(purpose, 'Purpose'),
       })
-      setEditing(false)
+      closeEditor()
       await onChanged()
     } catch (caught) {
       setError(messageFrom(caught))
@@ -1641,7 +1702,7 @@ function WaiverEntry({ waiver, onChanged }: { waiver: WaiverRecord; onChanged: (
   return (
     <li>
       {editing ? (
-        <form onSubmit={(event) => void onSave(event)}>
+        <form {...editorProps} onSubmit={(event) => void onSave(event)}>
           <Field label="Guardian">
             <input value={guardianName} onChange={(event) => setGuardianName(event.target.value)} required />
           </Field>
@@ -1650,7 +1711,7 @@ function WaiverEntry({ waiver, onChanged }: { waiver: WaiverRecord; onChanged: (
           </Field>
           {error ? <Banner tone="error">{error}</Banner> : null}
           <div className="form-actions">
-            <button type="button" className="btn btn-ghost" onClick={() => setEditing(false)} disabled={busy}>Cancel</button>
+            <button type="button" className="btn btn-ghost" onClick={closeEditor} disabled={busy}>Cancel</button>
             <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
           </div>
         </form>
@@ -1666,7 +1727,7 @@ function WaiverEntry({ waiver, onChanged }: { waiver: WaiverRecord; onChanged: (
                 onEdit={() => {
                   setGuardianName(waiver.guardian_name)
                   setPurpose(waiver.purpose)
-                  setEditing(true)
+                  openEditor()
                 }}
                 onDelete={async () => {
                   await deleteWaiver(studentId, waiver.id)

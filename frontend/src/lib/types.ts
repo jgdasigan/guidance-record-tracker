@@ -32,7 +32,20 @@ export type SanctionProgress = 'pending' | 'ongoing' | 'completed'
 
 export type PlanStatus = 'active' | 'met' | 'dropped'
 
-export type DocumentType = 'call_slip' | 'waiver' | 'case_file' | 'other'
+export type DocumentType = 'call_slip' | 'waiver' | 'case_file' | 'good_moral_certificate' | 'incident_report' | 'other'
+
+export type IncidentReportValues = Record<string, string | string[]>
+
+export type IncidentReportField = { key: string; label: string } & (
+  | { kind: 'text' | 'date' | 'textarea' }
+  | { kind: 'checklist'; options: { value: string; label: string }[] }
+)
+
+export interface IncidentReportDraft {
+  schemaVersion: number
+  sections: { title: string; fields: IncidentReportField[] }[]
+  values: IncidentReportValues
+}
 
 export type StudentSex = 'male' | 'female'
 
@@ -47,11 +60,21 @@ export interface SchoolSettings {
   office_name: string
 }
 
+export interface StudentNameParts {
+  last_name: string
+  first_name: string
+  middle_name: string | null
+}
+
 export interface Student {
   id: string
   full_name: string
+  last_name?: string | null
+  first_name?: string | null
+  middle_name?: string | null
   grade_level: string
   section: string
+  class_adviser: string | null
   sex: StudentSex | null
   age: number | null
   emergency_contact_name: string | null
@@ -62,10 +85,11 @@ export interface Student {
   updated_at: string
 }
 
-export interface StudentInput {
+export interface StudentInput extends Partial<StudentNameParts> {
   full_name: string
   grade_level: string
   section: string
+  class_adviser: string | null
   sex: StudentSex
   age: number | null
   emergency_contact_name: string | null

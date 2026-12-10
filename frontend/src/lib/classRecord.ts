@@ -1,32 +1,34 @@
 import { read, type CellObject, type WorkBook, type WorkSheet } from 'xlsx'
-import type { StudentSex } from './types.ts'
+import { formatStudentName, parseRosterName, rosterDisplayName } from './studentName.ts'
+import type { StudentNameParts, StudentSex } from './types.ts'
 
 // DepEd's Electronic Class Record keeps the class roster on one sheet.
-// Grade and section sit in fixed cells, and each sex has a fixed name column.
+// Class details sit in fixed cells, and each sex has a fixed name column.
 // Rows left blank are unused slots in that template, so they are not students.
 const INPUT_SHEET = 'input data'
 const NAME_FIRST_ROW = 11
 const NAME_LAST_ROW = 60
 const MALE_NAME_COLUMN = 'K'
 const FEMALE_NAME_COLUMN = 'N'
+const ADVISER_CELL = 'E23'
 const GRADE_CELL = 'E25'
 const SECTION_CELL = 'E26'
 const ACCEPTED_EXTENSIONS = ['.xlsx', '.xlsm', '.xls', '.csv']
 
 export interface ClassLearner {
   name: string
+  nameParts?: StudentNameParts
   sex: StudentSex
 }
 
 export interface ClassRoster {
   gradeLevel: string
   section: string
+  classAdviser: string | null
   learners: ClassLearner[]
 }
 
-export interface RosterImportPlan {
-  gradeLevel: string
-  section: string
+export interface RosterImportPlan extends Pick<ClassRoster, 'gradeLevel' | 'section' | 'classAdviser'> {
   toAdd: ClassLearner[]
   alreadyRecorded: number
   repeatedInFile: number
@@ -52,6 +54,7 @@ export function parseClassRecord(data: ArrayBuffer, fileName: string): ClassRost
   const sheet = inputSheet(workbook, extension)
   const gradeLevel = cellText(sheet, GRADE_CELL)
   const section = cellText(sheet, SECTION_CELL)
+  const classAdviser = cellText(sheet, ADVISER_CELL) || null
   if (!gradeLevel) throw new Error('Grade level is empty (cell E25 on INPUT DATA).')
   if (!section) throw new Error('Section is empty (cell E26 on INPUT DATA).')
 
@@ -63,7 +66,7 @@ export function parseClassRecord(data: ArrayBuffer, fileName: string): ClassRost
     throw new Error('No learner names were found in K11:K60 or N11:N60. Empty cells are skipped.')
   }
 
-  return { gradeLevel, section, learners }
+  return { gradeLevel, section, classAdviser, learners }
 }
 
 export function planRosterImport(
@@ -95,6 +98,7 @@ export function planRosterImport(
   return {
     gradeLevel: roster.gradeLevel,
     section: roster.section,
+    classAdviser: roster.classAdviser,
     toAdd,
     alreadyRecorded,
     repeatedInFile,
@@ -117,7 +121,8 @@ function columnLearners(sheet: WorkSheet, column: string, sex: StudentSex): Clas
   for (let row = NAME_FIRST_ROW; row <= NAME_LAST_ROW; row += 1) {
     const name = cellText(sheet, `${column}${row}`)
     if (!name) continue
-    learners.push({ name, sex })
+    const nameParts = parseRosterName(name)
+    learners.push(nameParts ? { name: formatStudentName(nameParts), nameParts, sex } : { name, sex })
   }
   return learners
 }
@@ -129,7 +134,7 @@ function cellText(sheet: WorkSheet, address: string): string {
 }
 
 function rosterKey(name: string, grade: string, section: string): string {
-  return [name, grade, section].map(normalizeLabel).join('\n')
+  return [rosterDisplayName(name), grade, section].map(normalizeLabel).join('\n')
 }
 
 function normalizeLabel(value: string): string {

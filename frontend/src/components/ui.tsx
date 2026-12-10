@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type DragEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type ReactNode } from 'react'
 import { messageFrom, withinEditWindow } from '../lib/format.ts'
 import { signedDocumentUrls } from '../lib/api.ts'
 import { isImagePath, isPdfPath } from '../lib/files.ts'
 import { statusLabel } from '../lib/labels.ts'
 import type { GuidanceStatus } from '../lib/types.ts'
 import { PdfCanvas } from './PdfCanvas.tsx'
-import { useAnimatedDismiss } from './useAnimatedDismiss.ts'
+import { Modal, useModal } from './Modal.tsx'
 
 export function Banner({
   tone,
@@ -36,8 +36,13 @@ export function Field({
   )
 }
 
-export function StatusPill({ status, large = false }: { status: GuidanceStatus; large?: boolean }) {
-  return <span className={`pill pill-${status}${large ? ' pill-lg' : ''}`}>{statusLabel(status)}</span>
+export function StatusPill({ status }: { status: GuidanceStatus }) {
+  return <span className={`pill pill-${status}`}>{statusLabel(status)}</span>
+}
+
+export function StudentAvatar({ name }: { name: string }) {
+  const initials = name.trim().split(/\s+/).slice(0, 2).map((part) => part.at(0)?.toUpperCase()).join('')
+  return <span className="student-avatar" aria-hidden="true">{initials}</span>
 }
 
 export function PageHeader({
@@ -238,44 +243,21 @@ export function FileViewer({
   kind: 'image' | 'pdf' | 'file'
   onClose: () => void
 }) {
-  const { dismiss, closing, ref } = useAnimatedDismiss<HTMLDivElement>()
-  const close = useCallback(() => dismiss(onClose), [dismiss, onClose])
-
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (event.key === 'Escape') close()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [close])
+  const modal = useModal(onClose)
 
   return (
-    <div ref={ref} className="modal-back viewer-back" data-closing={closing || undefined} role="presentation" onMouseDown={close}>
-      <div
-        className="viewer"
-        inert={closing}
-        role="dialog"
-        aria-label={name}
-        onMouseDown={(event) => event.stopPropagation()}
-      >
-        <div className="viewer-bar">
-          <strong>{name}</strong>
-          <div className="viewer-actions">
-            {kind !== 'file' ? (
-              <button type="button" className="btn btn-primary" onClick={() => window.print()}>
-                Print
-              </button>
-            ) : (
-              <a className="btn btn-primary" href={url} download={name} rel="noreferrer">Download</a>
-            )}
-            <button type="button" className="btn btn-ghost" onClick={close}>Close</button>
-          </div>
-        </div>
-        {kind === 'image' ? <img src={url} alt={name} /> : null}
-        {kind === 'pdf' ? <PdfCanvas source={url} /> : null}
-        {kind === 'file' ? <p className="muted">This file can be kept with the record. It does not preview here.</p> : null}
-      </div>
-    </div>
+    <Modal
+      dialog={modal}
+      title={name}
+      size={kind === 'file' ? 'compact' : 'viewer'}
+      actions={kind !== 'file'
+        ? <button type="button" className="btn btn-primary" onClick={() => window.print()}>Print</button>
+        : <a className="btn btn-primary" href={url} download={name} rel="noreferrer">Download</a>}
+    >
+      {kind === 'image' ? <img src={url} alt={name} /> : null}
+      {kind === 'pdf' ? <PdfCanvas source={url} /> : null}
+      {kind === 'file' ? <p className="muted">This file can be kept with the record. It does not preview here.</p> : null}
+    </Modal>
   )
 }
 

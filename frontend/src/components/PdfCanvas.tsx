@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 
 export function PdfCanvas({ source }: { source: Blob | string }) {
   const pagesRef = useRef<HTMLDivElement>(null)
@@ -19,7 +19,8 @@ export function PdfCanvas({ source }: { source: Blob | string }) {
 
     void (async () => {
       try {
-        const { getDocument, GlobalWorkerOptions } = await import('pdfjs-dist')
+        // Keep the worker and viewer on the same compatibility build for older browsers.
+        const { getDocument, GlobalWorkerOptions } = await import('pdfjs-dist/legacy/build/pdf.mjs')
         GlobalWorkerOptions.workerSrc = workerUrl
         if (cancelled) return
         const request = typeof source === 'string'

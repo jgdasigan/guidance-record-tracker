@@ -5,6 +5,7 @@ import type {
   CaseMark,
   DocumentType,
   GuidanceStatus,
+  IncidentReportDraft,
   PlanStatus,
   Profile,
   SanctionProgress,
@@ -153,6 +154,10 @@ export async function fetchStudentDetail(studentId: string, signal?: AbortSignal
     callSlips: recent((page) => page.callSlips, (item) => item.scheduled_at),
     waivers: recent((page) => page.waivers),
   }
+}
+
+export function fetchIncidentReportDraft(studentId: string, caseId: string | null, signal?: AbortSignal): Promise<IncidentReportDraft> {
+  return recordsRequest('fetchIncidentReportDraft', { studentId, caseId }, signal)
 }
 
 interface CaseInput {

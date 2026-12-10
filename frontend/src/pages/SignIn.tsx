@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import schoolLogo from '../assets/napindan-integrated-school.png'
 import { messageFrom } from '../lib/format.ts'
 import { useAuth } from '../auth/AuthContext.tsx'
+import { DateInput } from '../components/DateInput.tsx'
 import { ThemeToggle } from '../components/ThemeToggle.tsx'
 import { Banner, Field } from '../components/ui.tsx'
 
@@ -123,11 +124,13 @@ export function SignIn() {
               />
             </Field>
           ) : null}
-          {displayFields.map(({ attribute, label, autoComplete, type }) => (
-            <Field key={attribute} label={label}>
-              <input name={attribute} autoComplete={autoComplete} type={type ?? 'text'} required />
-            </Field>
-          ))}
+          {displayFields.map(({ attribute, label, autoComplete, type }) => type === 'date'
+            ? <DateInput key={attribute} name={attribute} label={label} autoComplete={autoComplete} required />
+            : (
+              <Field key={attribute} label={label}>
+                <input name={attribute} autoComplete={autoComplete} type={type ?? 'text'} required />
+              </Field>
+            ))}
           <Field label={newPasswordRequired ? 'New password' : 'Password'}>
             <input
               key={String(newPasswordRequired)}

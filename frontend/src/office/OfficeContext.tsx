@@ -24,7 +24,7 @@ interface OfficeValue {
   school: SchoolSettings
   loading: boolean
   error: string | null
-  refresh: () => Promise<void>
+  refresh: (options?: { afterCurrent?: boolean }) => Promise<void>
 }
 
 const OfficeContext = createContext<OfficeValue | null>(null)
@@ -39,8 +39,10 @@ export function OfficeProvider({ children }: { children: ReactNode }) {
   const inFlight = useRef<Promise<void> | null>(null)
   const lastRefresh = useRef(0)
 
-  const refresh = useCallback(() => {
-    if (inFlight.current) return inFlight.current
+  const refresh = useCallback(function refresh(options?: { afterCurrent?: boolean }): Promise<void> {
+    if (inFlight.current) {
+      return options?.afterCurrent ? inFlight.current.then(() => refresh()) : inFlight.current
+    }
     inFlight.current = Promise.all([fetchStudents(), fetchCaseMarks(), fetchAlerts(), fetchSchool()])
       .then(([nextStudents, nextCaseMarks, nextAlerts, nextSchool]) => {
         setStudents(nextStudents)

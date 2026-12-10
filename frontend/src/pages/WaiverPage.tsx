@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { StudentBreadcrumbs } from '../components/StudentBreadcrumbs.tsx'
 import { useAuth } from '../auth/AuthContext.tsx'
 import { PdfResult } from '../components/PdfResult.tsx'
 import { Banner, Field, PageHeader } from '../components/ui.tsx'
@@ -40,7 +41,7 @@ export function WaiverPage() {
     return (
       <div className="page">
         <p>This student is not in your records.</p>
-        <Link to="/">Back to students</Link>
+        <Link to="/students">Back to students</Link>
       </div>
     )
   }
@@ -127,8 +128,8 @@ export function WaiverPage() {
   }
 
   return (
-    <div className="page narrow">
-      <p className="back"><Link to={`/students/${student.id}`}>Back to {student.full_name}</Link></p>
+    <div className="page narrow student-document">
+      <StudentBreadcrumbs student={student} documentTitle="Waiver" />
       <PageHeader
         title="Waiver"
         lede="A short consent form with this student's information. Create the PDF, then print it or attach it to the record."

@@ -32,7 +32,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <WorkspaceIcon name="bell" /> Alerts
             {openAlerts.length > 0 ? <span className="badge">{openAlerts.length}</span> : null}
           </NavLink>
-          <NavLink to="/letterhead"><WorkspaceIcon name="settings" /> Office settings</NavLink>
+          {/* <NavLink to="/letterhead"><WorkspaceIcon name="settings" /> Office settings</NavLink> */}
         </div>
         <div className="nav-spacer" />
         <div className="nav-footer">

@@ -1,12 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext.tsx'
-import { useAnimatedDismiss } from '../components/useAnimatedDismiss.ts'
-import { Banner, Field, PageHeader, StatusPill } from '../components/ui.tsx'
+import { Modal, useModal } from '../components/Modal.tsx'
+import { Banner, Field, PageHeader, StatusPill, StudentAvatar } from '../components/ui.tsx'
 import { createStudent, createStudents, deleteStudent } from '../lib/api.ts'
 import { isClassRecordFile, parseClassRecord, planRosterImport, type ClassRoster } from '../lib/classRecord.ts'
 import {
-  composeFullName,
   messageFrom,
   NAME_PATTERN_SOURCE,
   optionalLetters,
@@ -17,17 +16,47 @@ import {
   sanitizeLetters,
 } from '../lib/format.ts'
 import { SEX_OPTIONS, sexLabel, STATUS_OPTIONS, STATUS_RANK, VIOLATION_OPTIONS } from '../lib/labels.ts'
+import { deleteStudentRecords } from '../lib/studentDeletion.ts'
+import { formatStudentName, rosterDisplayName } from '../lib/studentName.ts'
 import { useOffice } from '../office/OfficeContext.tsx'
 import type { GuidanceStatus, Student, StudentSex, ViolationType } from '../lib/types.ts'
-import { AlertList } from './AlertsPage.tsx'
 
 const DELETE_CONFIRMATION = 'confirm'
-const PAGE_SIZE = 10
+const MAX_PAGE_SIZE = 10
+
+function normalizeRosterSearch(value: string) {
+  return value.toLowerCase().replace(/[,\s]+/g, ' ').trim()
+}
+
+function useRosterPageSize() {
+  const viewportRef = useRef<HTMLDivElement>(null)
+  const [pageSize, setPageSize] = useState(MAX_PAGE_SIZE)
+
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current
+    if (!viewport) return
+
+    const fitRows = () => {
+      const styles = getComputedStyle(viewport)
+      const rowHeight = parseFloat(styles.getPropertyValue('--roster-row-height'))
+      const headingHeight = parseFloat(styles.getPropertyValue('--roster-heading-height'))
+      const fittedRows = Math.floor((viewport.clientHeight - headingHeight) / rowHeight)
+      setPageSize(Math.max(1, Math.min(MAX_PAGE_SIZE, fittedRows)))
+    }
+
+    fitRows()
+    const observer = new ResizeObserver(fitRows)
+    observer.observe(viewport)
+    return () => observer.disconnect()
+  }, [])
+
+  return { viewportRef, pageSize }
+}
 
 export function Dashboard() {
   const { profile } = useAuth()
   const navigate = useNavigate()
-  const { students, caseMarks, loading, error, refresh, openAlerts } = useOffice()
+  const { students: officeStudents, caseMarks, loading, error, refresh, openAlerts } = useOffice()
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<GuidanceStatus | 'all'>('all')
   const [grade, setGrade] = useState('all')
@@ -35,9 +64,17 @@ export function Dashboard() {
   const [violation, setViolation] = useState<ViolationType | 'all'>('all')
   const [adding, setAdding] = useState(false)
   const [importing, setImporting] = useState(false)
-  const [deleting, setDeleting] = useState<Student | null>(null)
-  const [rosterPage, setRosterPage] = useState(0)
+  const [deleting, setDeleting] = useState<{ records: Student[]; entireRoster: boolean } | null>(null)
+  const [selectionMode, setSelectionMode] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
+  const [deletedIds, setDeletedIds] = useState<Set<string>>(() => new Set())
+  const [rosterOffset, setRosterOffset] = useState(0)
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const filterToggleRef = useRef<HTMLButtonElement>(null)
+  const { viewportRef, pageSize } = useRosterPageSize()
   const isAdmin = profile?.role === 'admin'
+  const selecting = isAdmin && selectionMode
+  const students = useMemo(() => officeStudents.filter((student) => !deletedIds.has(student.id)), [deletedIds, officeStudents])
 
   const grades = useMemo(
     () => [...new Set(students.map((student) => student.grade_level))].sort((a, b) => a.localeCompare(b)),
@@ -66,10 +103,11 @@ export function Dashboard() {
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase()
+    const nameNeedle = normalizeRosterSearch(query)
     return students
       .filter((student) => {
         const matchesQuery = needle === ''
-          || student.full_name.toLowerCase().includes(needle)
+          || (nameNeedle !== '' && normalizeRosterSearch(student.full_name).includes(nameNeedle))
           || student.section.toLowerCase().includes(needle)
         const matchesStatus = status === 'all' || student.status === status
         const matchesGrade = grade === 'all' || student.grade_level === grade
@@ -84,13 +122,40 @@ export function Dashboard() {
       })
   }, [grade, matchingCaseStudents, query, section, status, students])
 
-  useEffect(() => setRosterPage(0), [grade, query, section, status, violation])
+  useEffect(() => setRosterOffset(0), [grade, query, section, status, violation])
 
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
-  const currentPage = Math.min(rosterPage, pageCount - 1)
-  const first = currentPage * PAGE_SIZE
-  const visible = filtered.slice(first, first + PAGE_SIZE)
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const currentPage = Math.min(Math.floor(rosterOffset / pageSize), pageCount - 1)
+  const first = currentPage * pageSize
+  const visible = filtered.slice(first, first + pageSize)
   const cleared = students.filter((student) => student.status === 'cleared').length
+  const selected = selecting ? students.filter((student) => selectedIds.has(student.id)) : []
+  const selectedOutsideFilters = selecting
+    ? selected.length - filtered.filter((student) => selectedIds.has(student.id)).length
+    : 0
+
+  function toggleSelected(studentId: string) {
+    setSelectedIds((previous) => {
+      const next = new Set(previous)
+      if (next.has(studentId)) next.delete(studentId)
+      else next.add(studentId)
+      return next
+    })
+  }
+
+  function requestDeletion(records: Student[]) {
+    if (!isAdmin || records.length === 0) return
+    setDeleting({ records, entireRoster: records.length === students.length })
+  }
+
+  function onDeletionFinished(ids: string[]) {
+    const removed = new Set(ids)
+    if (removed.size) {
+      setDeletedIds((previous) => new Set([...previous, ...removed]))
+      setSelectedIds((previous) => new Set([...previous].filter((id) => !removed.has(id))))
+    }
+    void refresh({ afterCurrent: true })
+  }
 
   return (
     <div className="page workspace-page students-page">
@@ -102,6 +167,20 @@ export function Dashboard() {
             <button type="button" className="btn btn-ghost" onClick={() => void refresh()}>
               Refresh
             </button>
+            {isAdmin ? (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                aria-pressed={selecting}
+                disabled={!selecting && students.length === 0}
+                onClick={() => {
+                  setSelectionMode(!selecting)
+                  setSelectedIds(new Set())
+                }}
+              >
+                {selecting ? 'Done selecting' : 'Select records'}
+              </button>
+            ) : null}
             <button type="button" className="btn btn-ghost" onClick={() => setImporting(true)}>
               Batch add students
             </button>
@@ -118,128 +197,179 @@ export function Dashboard() {
         <SummaryCard label="Cleared students" value={cleared} detail="Current status" loading={loading} />
       </div>
       {openAlerts.length > 0 ? (
-        <section className="panel panel-alert">
-          <h2>Needs attention</h2>
-          <AlertList alerts={openAlerts} />
-        </section>
+        <Link className="roster-alert-link" to="/alerts">
+          {openAlerts.length} open {openAlerts.length === 1 ? 'alert' : 'alerts'} <span aria-hidden="true">→</span>
+        </Link>
       ) : null}
       <section className="panel roster-panel">
-        <div className="filters">
-        <Field label="Search">
-          <input
-            type="search"
-            value={query}
-            placeholder="Name or section"
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </Field>
-        <Field label="Status">
-          <select
-            value={status}
-            onChange={(event) => setStatus(event.target.value as GuidanceStatus | 'all')}
+        <div
+          className="filters"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && filtersOpen) {
+              setFiltersOpen(false)
+              filterToggleRef.current?.focus()
+            }
+          }}
+        >
+          <Field label="Search">
+            <input
+              type="search"
+              value={query}
+              placeholder="Name or section"
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </Field>
+          <button
+            ref={filterToggleRef}
+            className="btn btn-ghost roster-filter-toggle"
+            type="button"
+            aria-expanded={filtersOpen}
+            aria-controls="roster-filters"
+            onClick={() => setFiltersOpen((open) => !open)}
           >
-            <option value="all">All statuses</option>
-            {STATUS_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>{option.label}</option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Grade">
-          <select value={grade} onChange={(event) => setGrade(event.target.value)}>
-            <option value="all">All grades</option>
-            {grades.map((item) => (
-              <option key={item} value={item}>{item}</option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Section">
-          <select value={section} onChange={(event) => setSection(event.target.value)}>
-            <option value="all">All sections</option>
-            {sections.map((item) => (
-              <option key={item} value={item}>{item}</option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Case violation">
-          <select
-            value={violation}
-            onChange={(event) => setViolation(event.target.value as ViolationType | 'all')}
-          >
-            <option value="all">All case violations</option>
-            {VIOLATION_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>{option.label}</option>
-            ))}
-          </select>
-        </Field>
-      </div>
-      {loading ? <p className="muted">Loading students…</p> : null}
-      {!loading && filtered.length === 0 ? (
-        <p className="muted">
-          {students.length === 0
-            ? 'No students yet. Add a record when a counselor opens a case.'
-            : 'No students match these filters.'}
-        </p>
-      ) : null}
-      {filtered.length > 0 ? (
-        <div className={`roster${isAdmin ? ' roster-admin' : ''}`} role="table" aria-label="Student roster">
-          <div className="roster-head" role="row">
-            <span role="columnheader">Student</span>
-            <span role="columnheader">Grade</span>
-            <span role="columnheader">Section</span>
-            <span role="columnheader">Sex</span>
-            <span role="columnheader">Age</span>
-            <span role="columnheader">Status</span>
-            {isAdmin ? <span role="columnheader">Actions</span> : null}
+            {filtersOpen ? 'Hide filters' : 'Filters'}
+          </button>
+          <div className="roster-filter-fields" id="roster-filters" data-open={filtersOpen || undefined}>
+            <Field label="Status">
+              <select
+                value={status}
+                onChange={(event) => setStatus(event.target.value as GuidanceStatus | 'all')}
+              >
+                <option value="all">All statuses</option>
+                {STATUS_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Grade">
+              <select value={grade} onChange={(event) => setGrade(event.target.value)}>
+                <option value="all">All grades</option>
+                {grades.map((item) => (
+                  <option key={item} value={item}>{item}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Section">
+              <select value={section} onChange={(event) => setSection(event.target.value)}>
+                <option value="all">All sections</option>
+                {sections.map((item) => (
+                  <option key={item} value={item}>{item}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Case violation">
+              <select
+                value={violation}
+                onChange={(event) => setViolation(event.target.value as ViolationType | 'all')}
+              >
+                <option value="all">All case violations</option>
+                {VIOLATION_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+            </Field>
           </div>
-          {visible.map((student) => (
-            <div
-              key={student.id}
-              className="roster-row"
-              role="row"
-              onClick={() => navigate(`/students/${student.id}`)}
-            >
-              <span role="cell">
-                <Link
-                  className="roster-name"
-                  to={`/students/${student.id}`}
-                  onClick={(event) => event.stopPropagation()}
-                >
-                  <span className="student-avatar" aria-hidden="true">
-                    {student.full_name.trim().split(/\s+/).slice(0, 2).map((part) => part.at(0)?.toUpperCase()).join('')}
-                  </span>
-                  <span>{student.full_name}</span>
-                </Link>
-              </span>
-              <span role="cell" data-label="Grade">{student.grade_level}</span>
-              <span role="cell" data-label="Section">{student.section}</span>
-              <span role="cell" data-label="Sex">{student.sex ? sexLabel(student.sex) : '—'}</span>
-              <span role="cell" data-label="Age">{student.age ?? '—'}</span>
-              <span role="cell" className="roster-status"><StatusPill status={student.status} /></span>
-              {isAdmin ? (
-                <span role="cell"><button
-                  type="button"
-                  className="btn btn-danger roster-delete"
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    setDeleting(student)
-                  }}
-                >
-                  Delete
-                </button></span>
-              ) : null}
-            </div>
-          ))}
         </div>
-      ) : null}
+        {selecting ? (
+          <div className="roster-selection" role="group" aria-label="Bulk record selection">
+            <span className="roster-selection-count" aria-live="polite">
+              {selected.length} selected{selectedOutsideFilters > 0 ? ` (${selectedOutsideFilters} outside current filters)` : ''}
+            </span>
+            <button type="button" className="btn btn-ghost btn-small"
+              disabled={visible.length === 0 || visible.every((student) => selectedIds.has(student.id))}
+              onClick={() => setSelectedIds((previous) => new Set([...previous, ...visible.map((student) => student.id)]))}
+            >
+              Select page
+            </button>
+            <button type="button" className="btn btn-ghost btn-small"
+              disabled={selected.length === students.length}
+              onClick={() => setSelectedIds(new Set(students.map((student) => student.id)))}
+            >
+              Select all {students.length} records
+            </button>
+            <button type="button" className="btn btn-danger btn-small"
+              disabled={selected.length === 0}
+              onClick={() => requestDeletion(selected)}
+            >
+              Delete selected
+            </button>
+          </div>
+        ) : null}
+        <div className="roster-viewport" ref={viewportRef}>
+          {loading && filtered.length === 0 ? <p className="muted">Loading students…</p> : null}
+          {!loading && filtered.length === 0 ? (
+            <p className="muted">
+              {students.length === 0
+                ? 'No students yet. Add a record when a counselor opens a case.'
+                : 'No students match these filters.'}
+            </p>
+          ) : null}
+          {filtered.length > 0 ? (
+            <div className={`roster${isAdmin ? ' roster-admin' : ''}`} role="table" aria-label="Student roster">
+              <div className="roster-head" role="row">
+                <span role="columnheader">Student</span>
+                <span role="columnheader">Grade</span>
+                <span role="columnheader">Section</span>
+                <span role="columnheader">Sex</span>
+                <span role="columnheader">Age</span>
+                <span role="columnheader">Status</span>
+                {isAdmin ? <span role="columnheader">{selecting ? 'Select' : 'Actions'}</span> : null}
+              </div>
+              {visible.map((student) => (
+                <div
+                  key={student.id}
+                  className="roster-row"
+                  role="row"
+                  data-selected={selecting && selectedIds.has(student.id) ? '' : undefined}
+                  onClick={() => selecting ? toggleSelected(student.id) : navigate(`/students/${student.id}`)}
+                >
+                  <span role="cell">
+                    <RosterStudentName student={student} selecting={selecting} />
+                  </span>
+                  <span role="cell" data-label="Grade">{student.grade_level}</span>
+                  <span role="cell" data-label="Section">{student.section}</span>
+                  <span role="cell" data-label="Sex">{student.sex ? sexLabel(student.sex) : '—'}</span>
+                  <span role="cell" data-label="Age">{student.age ?? '—'}</span>
+                  <span role="cell" className="roster-status"><StatusPill status={student.status} /></span>
+                  {isAdmin ? (
+                    <span role="cell">
+                      {selecting ? (
+                        <input
+                          className="roster-select-record"
+                          type="checkbox"
+                          aria-label={`Select ${student.full_name}`}
+                          checked={selectedIds.has(student.id)}
+                          onClick={(event) => event.stopPropagation()}
+                          onChange={() => toggleSelected(student.id)}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-danger roster-delete"
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            requestDeletion([student])
+                          }}
+                        >
+                          Delete
+                        </button>
+                      )}
+                    </span>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
         {filtered.length > 0 ? (
           <footer className="roster-pagination">
             <span aria-live="polite">
               {first + 1}–{first + visible.length} of {filtered.length}
             </span>
             <nav className="roster-page-controls" aria-label="Student roster pages">
-              <RosterPageButton direction="previous" disabled={currentPage === 0} onClick={() => setRosterPage(currentPage - 1)} />
+              <RosterPageButton direction="previous" disabled={currentPage === 0} onClick={() => setRosterOffset(first - pageSize)} />
               <span className="roster-page-position">{currentPage + 1} / {pageCount}</span>
-              <RosterPageButton direction="next" disabled={currentPage === pageCount - 1} onClick={() => setRosterPage(currentPage + 1)} />
+              <RosterPageButton direction="next" disabled={currentPage === pageCount - 1} onClick={() => setRosterOffset(first + pageSize)} />
             </nav>
           </footer>
         ) : null}
@@ -257,15 +387,27 @@ export function Dashboard() {
           onImported={() => void refresh()}
         />
       ) : null}
-      {deleting ? (
-        <DeleteStudentDialog
-          student={deleting}
+      {isAdmin && deleting ? (
+        <DeleteStudentsDialog
+          {...deleting}
           onClose={() => setDeleting(null)}
-          onDeleted={() => void refresh()}
+          onFinished={onDeletionFinished}
         />
       ) : null}
     </div>
   )
+}
+
+function RosterStudentName({ student, selecting }: { student: Student; selecting: boolean }) {
+  const name = (
+    <>
+      <StudentAvatar name={student.full_name} />
+      <span>{student.first_name && student.last_name ? student.full_name : rosterDisplayName(student.full_name)}</span>
+    </>
+  )
+  return selecting
+    ? <span className="roster-name">{name}</span>
+    : <Link className="roster-name" to={`/students/${student.id}`} onClick={(event) => event.stopPropagation()}>{name}</Link>
 }
 
 function RosterPageButton({ direction, disabled, onClick }: { direction: 'previous' | 'next'; disabled: boolean; onClick: () => void }) {
@@ -302,6 +444,7 @@ function AddStudentDialog({
   const [middleName, setMiddleName] = useState('')
   const [gradeLevel, setGradeLevel] = useState('')
   const [section, setSection] = useState('')
+  const [classAdviser, setClassAdviser] = useState('')
   const [sex, setSex] = useState<StudentSex | ''>('')
   const [age, setAge] = useState('')
   const [contactName, setContactName] = useState('')
@@ -309,22 +452,25 @@ function AddStudentDialog({
   const [relationship, setRelationship] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const { dismiss, closing, ref } = useAnimatedDismiss<HTMLDivElement>()
-  const cancel = () => { if (!busy) dismiss(onClose) }
+  const modal = useModal(onClose, busy)
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
-    if (!profile || busy || closing) return
+    if (!profile || busy || modal.closing) return
     setBusy(true)
     setError(null)
     try {
-      const validFirst = requiredLetters(firstName, 'First name')
-      const validLast = requiredLetters(lastName, 'Last name')
-      const validMiddle = optionalLetters(middleName, 'Middle name') ?? ''
+      const name = {
+        first_name: requiredLetters(firstName, 'First name'),
+        last_name: requiredLetters(lastName, 'Last name'),
+        middle_name: optionalLetters(middleName, 'Middle name'),
+      }
       await createStudent({
-        full_name: composeFullName(validFirst, validMiddle, validLast),
+        ...name,
+        full_name: formatStudentName(name),
         grade_level: requiredText(gradeLevel, 'Grade'),
         section: requiredText(section, 'Section'),
+        class_adviser: classAdviser.trim() || null,
         sex: requiredSex(sex),
         age: parseAge(age),
         emergency_contact_name: requiredLetters(contactName, 'Emergency contact'),
@@ -332,7 +478,7 @@ function AddStudentDialog({
         emergency_contact_relationship: relationship.trim() || null,
       }, profile.id)
       onCreated()
-      dismiss(onClose)
+      modal.close()
     } catch (caught) {
       setError(messageFrom(caught))
     } finally {
@@ -341,110 +487,111 @@ function AddStudentDialog({
   }
 
   return (
-    <div ref={ref} className="modal-back" data-closing={closing || undefined} role="presentation" onMouseDown={cancel}>
-      <div
-        className="modal"
-        inert={closing}
-        role="dialog"
-        aria-labelledby="add-student-title"
-        onMouseDown={(event) => event.stopPropagation()}
-      >
-        <h2 id="add-student-title">Add student</h2>
-        <form onSubmit={(event) => void onSubmit(event)}>
-          <div className="split">
-            <Field label="Last name">
-              <input
-                value={lastName}
-                onChange={(event) => setLastName(sanitizeLetters(event.target.value))}
-                placeholder="Dela Cruz"
-                pattern={NAME_PATTERN_SOURCE}
-                title="Last name can only contain letters."
-                required
-              />
-            </Field>
-            <Field label="First name">
-              <input
-                value={firstName}
-                onChange={(event) => setFirstName(sanitizeLetters(event.target.value))}
-                placeholder="Juan"
-                pattern={NAME_PATTERN_SOURCE}
-                title="First name can only contain letters."
-                required
-              />
-            </Field>
-            <Field label="Middle initial or name">
-              <input
-                value={middleName}
-                onChange={(event) => setMiddleName(sanitizeLetters(event.target.value))}
-                placeholder="D. or Dela"
-                pattern={NAME_PATTERN_SOURCE}
-                title="Middle initial or name can only contain letters."
-              />
-            </Field>
-          </div>
-          <div className="split">
-            <Field label="Grade">
-              <input value={gradeLevel} onChange={(event) => setGradeLevel(event.target.value)} placeholder="7" required />
-            </Field>
-            <Field label="Section">
-              <input value={section} onChange={(event) => setSection(event.target.value)} placeholder="Rizal" required />
-            </Field>
-            <Field label="Sex">
-              <select value={sex} onChange={(event) => setSex(event.target.value as StudentSex | '')} required>
-                <option value="">Select</option>
-                {SEX_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>{option.label}</option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Age">
-              <input
-                value={age}
-                onChange={(event) => setAge(event.target.value)}
-                placeholder="15"
-                inputMode="numeric"
-                required
-              />
-            </Field>
-          </div>
-          <Field label="Emergency contact">
-            <input
-              value={contactName}
-              onChange={(event) => setContactName(sanitizeLetters(event.target.value))}
-              placeholder="Maria Santos"
-              pattern={NAME_PATTERN_SOURCE}
-              title="Emergency contact can only contain letters."
-              required
-            />
-          </Field>
-          <div className="split">
-            <Field label="Contact number">
-              <input
-                type="tel"
-                value={contactPhone}
-                onChange={(event) => setContactPhone(event.target.value)}
-                placeholder="09171234567"
-                required
-                minLength={11}
-                maxLength={11}
-                pattern="[0-9]{11}"
-                inputMode="numeric"
-              />
-            </Field>
-            <Field label="Relationship">
-              <input value={relationship} onChange={(event) => setRelationship(event.target.value)} placeholder="Mother" />
-            </Field>
-          </div>
-          {error ? <Banner tone="error">{error}</Banner> : null}
-          <div className="form-actions">
-            <button type="button" className="btn btn-ghost" onClick={cancel} disabled={busy}>Cancel</button>
-            <button type="submit" className="btn btn-primary" disabled={busy}>
-              {busy ? 'Saving…' : 'Save student'}
-            </button>
-          </div>
-        </form>
+    <Modal
+      dialog={modal}
+      title="Add student"
+      description="Create an individual record on the school roster."
+      onSubmit={(event) => void onSubmit(event)}
+      actions={
+        <>
+          <button type="button" className="btn btn-ghost" onClick={modal.cancel} disabled={busy}>Cancel</button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            {busy ? 'Saving…' : 'Save student'}
+          </button>
+        </>
+      }
+    >
+      <h3 className="modal-section-title">Student details</h3>
+      <div className="modal-fields">
+        <Field label="Last name">
+          <input
+            value={lastName}
+            onChange={(event) => setLastName(sanitizeLetters(event.target.value))}
+            placeholder="Dela Cruz"
+            pattern={NAME_PATTERN_SOURCE}
+            title="Last name can only contain letters."
+            required
+          />
+        </Field>
+        <Field label="First name">
+          <input
+            value={firstName}
+            onChange={(event) => setFirstName(sanitizeLetters(event.target.value))}
+            placeholder="Juan"
+            pattern={NAME_PATTERN_SOURCE}
+            title="First name can only contain letters."
+            required
+          />
+        </Field>
+        <Field label="Middle initial or name">
+          <input
+            value={middleName}
+            onChange={(event) => setMiddleName(sanitizeLetters(event.target.value))}
+            placeholder="D. or Dela"
+            pattern={NAME_PATTERN_SOURCE}
+            title="Middle initial or name can only contain letters."
+          />
+        </Field>
       </div>
-    </div>
+      <div className="modal-fields">
+        <Field label="Grade">
+          <input value={gradeLevel} onChange={(event) => setGradeLevel(event.target.value)} placeholder="7" required />
+        </Field>
+        <Field label="Section">
+          <input value={section} onChange={(event) => setSection(event.target.value)} placeholder="Rizal" required />
+        </Field>
+        <Field label="Sex">
+          <select value={sex} onChange={(event) => setSex(event.target.value as StudentSex | '')} required>
+            <option value="">Select</option>
+            {SEX_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>{option.label}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Age">
+          <input
+            value={age}
+            onChange={(event) => setAge(event.target.value)}
+            placeholder="15"
+            inputMode="numeric"
+            required
+          />
+        </Field>
+      </div>
+      <Field label="Class adviser">
+        <input value={classAdviser} onChange={(event) => setClassAdviser(event.target.value)} maxLength={240} />
+      </Field>
+      <h3 className="modal-section-title">Emergency contact</h3>
+      <Field label="Emergency contact">
+        <input
+          value={contactName}
+          onChange={(event) => setContactName(sanitizeLetters(event.target.value))}
+          placeholder="Maria Santos"
+          pattern={NAME_PATTERN_SOURCE}
+          title="Emergency contact can only contain letters."
+          required
+        />
+      </Field>
+      <div className="modal-fields modal-fields-two">
+        <Field label="Contact number">
+          <input
+            type="tel"
+            value={contactPhone}
+            onChange={(event) => setContactPhone(event.target.value)}
+            placeholder="09171234567"
+            required
+            minLength={11}
+            maxLength={11}
+            pattern="[0-9]{11}"
+            inputMode="numeric"
+          />
+        </Field>
+        <Field label="Relationship">
+          <input value={relationship} onChange={(event) => setRelationship(event.target.value)} placeholder="Mother" />
+        </Field>
+      </div>
+      {error ? <Banner tone="error">{error}</Banner> : null}
+    </Modal>
   )
 }
 
@@ -464,8 +611,7 @@ function ImportClassListDialog({
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [dragging, setDragging] = useState(false)
-  const { dismiss, closing, ref } = useAnimatedDismiss<HTMLDivElement>()
-  const cancel = () => { if (!busy) dismiss(onClose) }
+  const modal = useModal(onClose, busy)
 
   const plan = roster ? planRosterImport(roster, students) : null
 
@@ -517,15 +663,17 @@ function ImportClassListDialog({
   }
 
   async function onImport() {
-    if (!profile || !plan || plan.toAdd.length === 0 || busy || closing) return
+    if (!profile || !plan || plan.toAdd.length === 0 || busy || modal.closing) return
     setBusy(true)
     setError(null)
     try {
       await createStudents(
         plan.toAdd.map((learner) => ({
+          ...learner.nameParts,
           full_name: learner.name,
           grade_level: plan.gradeLevel,
           section: plan.section,
+          class_adviser: plan.classAdviser,
           sex: learner.sex,
           age: null,
           emergency_contact_name: null,
@@ -535,7 +683,7 @@ function ImportClassListDialog({
         profile.id,
       )
       onImported()
-      dismiss(onClose)
+      modal.close()
     } catch (caught) {
       setError(messageFrom(caught))
     } finally {
@@ -544,76 +692,16 @@ function ImportClassListDialog({
   }
 
   return (
-    <div ref={ref} className="modal-back" data-closing={closing || undefined} role="presentation" onMouseDown={cancel}>
-      <div
-        className="modal modal-wide"
-        inert={closing}
-        role="dialog"
-        aria-labelledby="import-class-title"
-        onMouseDown={(event) => event.stopPropagation()}
-        onDragOver={(event) => event.preventDefault()}
-        onDrop={(event) => event.preventDefault()}
-      >
-        <h2 id="import-class-title">Batch add students</h2>
-        <div
-          className={`drop-zone${dragging ? ' drop-zone-active' : ''}`}
-          role="button"
-          tabIndex={0}
-          aria-disabled={busy}
-          onClick={() => { if (!busy) fileRef.current?.click() }}
-          onKeyDown={(event) => {
-            if (busy) return
-            if (event.key === 'Enter' || event.key === ' ') {
-              event.preventDefault()
-              fileRef.current?.click()
-            }
-          }}
-          onDragEnter={onDragOver}
-          onDragOver={onDragOver}
-          onDragLeave={onDragLeave}
-          onDrop={onDrop}
-        >
-          <strong>{fileLabel ?? 'Drop a CSV or Excel file here'}</strong>
-          <span className="muted">or choose a file · .csv, .xlsx, .xls, .xlsm</span>
-        </div>
-        <input
-          ref={fileRef}
-          type="file"
-          accept=".csv,.xlsx,.xls,.xlsm,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-          hidden
-          onChange={onFile}
-        />
-        {plan ? (
-          <>
-            <p>
-              Grade {plan.gradeLevel} · Section {plan.section}. {plan.toAdd.length} will be added.
-            </p>
-            {plan.alreadyRecorded > 0 ? (
-              <p className="muted">{plan.alreadyRecorded} already on this class roster were skipped.</p>
-            ) : null}
-            {plan.repeatedInFile > 0 ? (
-              <p className="muted">{plan.repeatedInFile} repeated names in the file were skipped.</p>
-            ) : null}
-            {plan.toAdd.length > 0 ? (
-              <ol className="import-list">
-                {plan.toAdd.map((learner) => (
-                  <li key={`${learner.sex}-${learner.name}`}>
-                    {learner.name}
-                    <span className="muted"> · {sexLabel(learner.sex)}</span>
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <p className="muted">Everyone in this file is already on the roster for this grade and section.</p>
-            )}
-            <p className="muted">
-              Age and emergency contact are not in this file. Add those later on each student record.
-            </p>
-          </>
-        ) : null}
-        {error ? <Banner tone="error">{error}</Banner> : null}
-        <div className="form-actions">
-          <button type="button" className="btn btn-ghost" onClick={cancel} disabled={busy}>Cancel</button>
+    <Modal
+      dialog={modal}
+      title="Batch add students"
+      description="Upload a class record, then review the students before adding them."
+      size="wide"
+      onDragOver={(event) => event.preventDefault()}
+      onDrop={(event) => event.preventDefault()}
+      actions={
+        <>
+          <button type="button" className="btn btn-ghost" onClick={modal.cancel} disabled={busy}>Cancel</button>
           <button
             type="button"
             className="btn btn-primary"
@@ -622,79 +710,152 @@ function ImportClassListDialog({
           >
             {busy ? 'Adding…' : plan ? `Add ${plan.toAdd.length} students` : 'Add students'}
           </button>
-        </div>
+        </>
+      }
+    >
+      <div
+        className={`drop-zone${dragging ? ' drop-zone-active' : ''}`}
+        role="button"
+        tabIndex={0}
+        aria-disabled={busy}
+        onClick={() => { if (!busy) fileRef.current?.click() }}
+        onKeyDown={(event) => {
+          if (busy) return
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
+            fileRef.current?.click()
+          }
+        }}
+        onDragEnter={onDragOver}
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
+      >
+        <strong>{fileLabel ?? 'Drop a CSV or Excel file here'}</strong>
+        <span className="muted">or choose a file · .csv, .xlsx, .xls, .xlsm</span>
       </div>
-    </div>
+      <input
+        ref={fileRef}
+        type="file"
+        accept=".csv,.xlsx,.xls,.xlsm,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        hidden
+        onChange={onFile}
+      />
+      {plan ? (
+        <>
+          <p>
+            Grade {plan.gradeLevel} · Section {plan.section}. {plan.toAdd.length} will be added.
+          </p>
+          <p className="muted">Class adviser: {plan.classAdviser ?? 'Not recorded (INPUT DATA!E23 is blank).'}</p>
+          {plan.alreadyRecorded > 0 ? (
+            <p className="muted">{plan.alreadyRecorded} already on this class roster were skipped.</p>
+          ) : null}
+          {plan.repeatedInFile > 0 ? (
+            <p className="muted">{plan.repeatedInFile} repeated names in the file were skipped.</p>
+          ) : null}
+          {plan.toAdd.length > 0 ? (
+            <ol className="import-list">
+              {plan.toAdd.map((learner) => (
+                <li key={`${learner.sex}-${learner.name}`}>
+                  {learner.name}
+                  <span className="muted"> · {sexLabel(learner.sex)}</span>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="muted">Everyone in this file is already on the roster for this grade and section.</p>
+          )}
+          <p className="muted">
+            Age and emergency contact are not in this file. Add those later on each student record.
+          </p>
+        </>
+      ) : null}
+      {error ? <Banner tone="error">{error}</Banner> : null}
+    </Modal>
   )
 }
 
-function DeleteStudentDialog({
-  student,
+function DeleteStudentsDialog({
+  records,
+  entireRoster,
   onClose,
-  onDeleted,
+  onFinished,
 }: {
-  student: Student
+  records: Student[]
+  entireRoster: boolean
   onClose: () => void
-  onDeleted: () => void
+  onFinished: (deletedIds: string[]) => void
 }) {
   const [phrase, setPhrase] = useState('')
-  const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const { dismiss, closing, ref } = useAnimatedDismiss<HTMLDivElement>()
-  const cancel = () => { if (!busy) dismiss(onClose) }
+  const [remaining, setRemaining] = useState(records)
+  const [failures, setFailures] = useState<Map<string, unknown>>(() => new Map())
+  const [completed, setCompleted] = useState(0)
+  const modal = useModal(onClose, busy)
   const confirmed = phrase.trim() === DELETE_CONFIRMATION
+  const title = records.length === 1
+    ? `Delete ${records[0].full_name}`
+    : `Delete ${entireRoster ? 'all ' : ''}${records.length} student records`
 
   async function onDelete(event: FormEvent) {
     event.preventDefault()
-    if (busy || closing) return
-    if (!confirmed) {
-      setError('Type confirm to delete this student.')
-      return
-    }
+    if (busy || modal.closing || !confirmed || remaining.length === 0) return
     setBusy(true)
-    setError(null)
+    setCompleted(0)
     try {
-      await deleteStudent(student.id)
-      onDeleted()
-      dismiss(onClose)
-    } catch (caught) {
-      setError(messageFrom(caught))
+      const { deleted, failures: nextFailures } = await deleteStudentRecords(
+        remaining.map((student) => student.id), deleteStudent, setCompleted,
+      )
+      setFailures(nextFailures)
+      setRemaining((previous) => previous.filter((student) => nextFailures.has(student.id)))
+      onFinished(deleted)
+      if (nextFailures.size === 0) modal.close()
     } finally {
       setBusy(false)
     }
   }
 
+  const retrying = remaining.length < records.length || failures.size > 0
+
   return (
-    <div ref={ref} className="modal-back" data-closing={closing || undefined} role="presentation" onMouseDown={cancel}>
-      <div
-        className="modal"
-        inert={closing}
-        role="dialog"
-        aria-labelledby="delete-student-title"
-        onMouseDown={(event) => event.stopPropagation()}
-      >
-        <h2 id="delete-student-title">Delete {student.full_name}</h2>
+    <Modal
+      dialog={modal}
+      title={title}
+      description={`This permanently removes the selected student ${records.length === 1 ? 'record' : 'records'}, including cases, sessions, and files.`}
+      tone="danger"
+      size="compact"
+      onSubmit={(event) => void onDelete(event)}
+      actions={
+        <>
+          <button type="button" className="btn btn-ghost" onClick={modal.cancel} disabled={busy}>Cancel</button>
+          <button type="submit" className="btn btn-danger" disabled={busy || !confirmed || remaining.length === 0}>
+            {busy || modal.closing ? 'Deleting…' : retrying ? `Retry ${remaining.length} remaining` : records.length === 1 ? 'Delete student' : `Delete ${records.length} records`}
+          </button>
+        </>
+      }
+    >
+      {records.length > 1 && !entireRoster && !retrying ? (
         <p className="muted">
-          This removes the student and the cases, sessions, and files on their record. It cannot be undone.
+          {records.slice(0, 5).map((student) => student.full_name).join(', ')}
+          {records.length > 5 ? ` and ${records.length - 5} more` : ''}
         </p>
-        <form onSubmit={(event) => void onDelete(event)}>
-          <Field label="Type confirm to delete">
-            <input
-              value={phrase}
-              onChange={(event) => setPhrase(event.target.value)}
-              autoComplete="off"
-              autoFocus
-            />
-          </Field>
-          {error ? <Banner tone="error">{error}</Banner> : null}
-          <div className="form-actions">
-            <button type="button" className="btn btn-ghost" onClick={cancel} disabled={busy}>Cancel</button>
-            <button type="submit" className="btn btn-danger" disabled={busy || !confirmed}>
-              {busy ? 'Deleting…' : 'Delete student'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+      ) : null}
+      <Field label="Type confirm to delete">
+        <input value={phrase} onChange={(event) => setPhrase(event.target.value)} autoComplete="off" disabled={busy} autoFocus />
+      </Field>
+      {busy ? (
+        <p role="status" className="muted">Processed {completed} of {remaining.length}…</p>
+      ) : failures.size > 0 ? (
+        <>
+          <Banner tone="error">{records.length - remaining.length} deleted. {remaining.length} could not finish. You can retry the remaining records.</Banner>
+          <ul className="deletion-failures muted">
+            {remaining.slice(0, 5).map((student) => (
+              <li key={student.id}>{student.full_name}: {messageFrom(failures.get(student.id))}</li>
+            ))}
+            {remaining.length > 5 ? <li>And {remaining.length - 5} more.</li> : null}
+          </ul>
+        </>
+      ) : null}
+    </Modal>
   )
 }
