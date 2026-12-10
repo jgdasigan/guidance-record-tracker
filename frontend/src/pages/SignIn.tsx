@@ -96,7 +96,6 @@ export function SignIn() {
   return (
     <div className="gate">
       <section className="gate-card">
-        <ThemeToggle />
         <header className="gate-brand">
           <img src={schoolLogo} alt="" width="64" height="64" />
           <div>
